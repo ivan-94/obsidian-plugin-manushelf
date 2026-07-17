@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "retrievedAt": "2026-07-17",
+  "license": {
+    "spdx": "CC0-1.0",
+    "url": "https://polyhaven.com/license"
+  },
+  "outputChecksums": "assets-source/provenance/runtime-checksums.sha256",
+  "assets": [
+    {
+      "id": "oak_veneer_01",
+      "role": "shelf wood PBR",
+      "source": "https://polyhaven.com/a/oak_veneer_01",
+      "authors": ["Jenelle van Heerden"],
+      "sourceFilesHash": "a443b579da009eae524d5d318fc999faf964671a",
+      "runtimeMaps": ["diffuse", "normal-gl", "roughness", "ambient-occlusion"],
+      "transforms": ["baseColor saturation 0.45", "contrast compression", "WebP quality 88"]
+    },
+    {
+      "id": "book_pattern",
+      "role": "book cloth and page PBR",
+      "source": "https://polyhaven.com/a/book_pattern",
+      "authors": ["Rob Tuytel"],
+      "sourceFilesHash": "91db16c6ae2b8d5ab823f1d3970fdc9f6ef3cea5",
+      "runtimeMaps": ["cloth-color-1", "cloth-color-2", "page-color", "normal-gl", "roughness", "ambient-occlusion"]
+    },
+    {
+      "id": "brown_leather",
+      "role": "limited hardcover leather PBR",
+      "source": "https://polyhaven.com/a/brown_leather",
+      "authors": ["Rob Tuytel"],
+      "sourceFilesHash": "b9a9a4129b9cec6e01f3ba38eee9bd342e1bac19",
+      "runtimeMaps": ["albedo", "normal-gl", "roughness", "ambient-occlusion"]
+    },
+    {
+      "id": "brown_photostudio_04",
+      "role": "warm low-contrast HDR environment",
+      "source": "https://polyhaven.com/a/brown_photostudio_04",
+      "authors": ["Sergej Majboroda"],
+      "sourceFilesHash": "1d9978127d9472426c13eb3f4fe84d91b13574d8",
+      "runtimeMaps": ["1k-hdr"]
+    }
+  ],
+  "generatedAssets": [
+    {
+      "id": "tactile-library-models-v1",
+      "source": "scripts/blender/generate-library-assets.py",
+      "license": "project-source",
+      "outputs": [
+        "assets-source/blender/tactile-library-assets.blend",
+        "assets-source/models/shelf-oak-v1.glb",
+        "assets-source/models/hardcover-cloth-v1.glb",
+        "assets-source/models/paperback-v1.glb"
+      ]
+    }
+  ]
+}

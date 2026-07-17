@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "title": "AI Books",
+  "root": ".",
+  "includeUnmanagedBooks": true,
+  "sort": {
+    "by": "order",
+    "direction": "asc"
+  },
+  "rowsPerPage": 3
+}
+

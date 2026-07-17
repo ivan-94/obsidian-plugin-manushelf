@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:tactile-library:schema:library:1",
+  "title": "Tactile Library configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion"],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "root": {
+      "$ref": "#/$defs/relativeDirectory"
+    },
+    "includeUnmanagedBooks": {
+      "type": "boolean",
+      "default": true
+    },
+    "sort": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["by", "direction"],
+      "properties": {
+        "by": {
+          "enum": ["order", "title", "updatedAt"]
+        },
+        "direction": {
+          "enum": ["asc", "desc"]
+        }
+      }
+    },
+    "rowsPerPage": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5,
+      "default": 3
+    }
+  },
+  "$defs": {
+    "relativeDirectory": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^(?!/)(?!.*\\\\).+$",
+      "description": "A path relative to the .library file directory. Runtime validation also rejects traversal outside the vault."
+    }
+  }
+}
+

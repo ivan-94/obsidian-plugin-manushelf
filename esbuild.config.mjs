@@ -13,6 +13,12 @@ const context = await esbuild.context({
   treeShaking: true,
   outfile: "main.js",
   minify: production,
+  loader: {
+    ".glb": "dataurl",
+    ".hdr": "dataurl",
+    ".jpg": "dataurl",
+    ".webp": "dataurl",
+  },
 });
 
 if (production) {

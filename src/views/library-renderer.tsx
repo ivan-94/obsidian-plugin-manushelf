@@ -4,10 +4,9 @@ import { render } from "preact";
 import type { CatalogBook, CatalogSnapshot } from "../catalog/discovery";
 import { discoverLibrary } from "../catalog/discovery";
 import type { LibraryConfig } from "../catalog/library-config";
-import { CssWaapiDriver } from "../motion/css-waapi-driver";
 import { resolveMotionMode, type MotionSetting } from "../motion/motion-policy";
 import { VaultCatalogSource } from "../platform/vault-catalog-source";
-import { LibraryApp } from "../ui/library-app";
+import { LibrarySceneApp } from "../ui/library-scene-app";
 
 function sortBooks(books: CatalogBook[], config: LibraryConfig): CatalogBook[] {
   const direction = config.sort.direction === "desc" ? -1 : 1;
@@ -29,7 +28,6 @@ function sortBooks(books: CatalogBook[], config: LibraryConfig): CatalogBook[] {
 function LoadingView(): preact.JSX.Element {
   return (
     <div className="tactile-library-status" role="status">
-      <span className="tactile-loading-book" aria-hidden="true" />
       <p>正在整理书架…</p>
     </div>
   );
@@ -38,7 +36,6 @@ function LoadingView(): preact.JSX.Element {
 function ErrorView({ title, messages }: { title: string; messages: string[] }): preact.JSX.Element {
   return (
     <div className="tactile-library-status is-error" role="alert">
-      <span className="tactile-error-book" aria-hidden="true">!</span>
       <h3>{title}</h3>
       {messages.map((message) => <p key={message}>{message}</p>)}
     </div>
@@ -52,7 +49,6 @@ export class LibraryRenderer {
   private config?: LibraryConfig;
   private refreshTimer?: number;
   private requestId = 0;
-  private motion?: CssWaapiDriver;
 
   constructor(
     private readonly app: App,
@@ -104,50 +100,27 @@ export class LibraryRenderer {
   }
 
   private renderSnapshot(snapshot: CatalogSnapshot, config: LibraryConfig): void {
+    const systemReduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const motionMode = resolveMotionMode(this.getMotionSetting(), systemReduced);
     render(
-      <LibraryApp
+      <LibrarySceneApp
         books={snapshot.books}
         rowsPerPage={config.rowsPerPage}
-        onOpenBook={(book, sourceElement, openInNewLeaf) =>
-          this.openBook(book, sourceElement, openInNewLeaf)
-        }
+        motionMode={motionMode}
+        onOpenBook={(book, openInNewLeaf) => this.openBook(book, openInNewLeaf)}
       />,
       this.container,
     );
   }
 
-  private async openBook(
-    book: CatalogBook,
-    sourceElement: HTMLElement,
-    openInNewLeaf: boolean,
-  ): Promise<void> {
+  private async openBook(book: CatalogBook, openInNewLeaf: boolean): Promise<void> {
     if (!book.entryPath) return;
-    this.motion?.dispose();
-    const libraryElement = this.container.querySelector<HTMLElement>(".tactile-library");
-    if (!libraryElement) {
-      await this.app.workspace.openLinkText(book.entryPath, this.sourcePath, openInNewLeaf);
-      return;
-    }
-    const systemReduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-    const mode = resolveMotionMode(this.getMotionSetting(), systemReduced);
-    const motion = new CssWaapiDriver(libraryElement, mode);
-    this.motion = motion;
-    const result = await motion.openBook({ sourceElement });
-    if (result !== "completed") return;
-
-    try {
-      await this.app.workspace.openLinkText(book.entryPath, this.sourcePath, openInNewLeaf);
-    } finally {
-      motion.dispose();
-      if (this.motion === motion) this.motion = undefined;
-    }
+    await this.app.workspace.openLinkText(book.entryPath, this.sourcePath, openInNewLeaf);
   }
 
   dispose(): void {
     this.requestId += 1;
     if (this.refreshTimer !== undefined) window.clearTimeout(this.refreshTimer);
-    this.motion?.dispose();
-    this.motion = undefined;
     render(null, this.container);
   }
 }
