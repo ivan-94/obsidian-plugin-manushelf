@@ -1,0 +1,9 @@
+{
+  "id": "tactile-library",
+  "name": "Tactile Library",
+  "version": "0.1.0",
+  "minAppVersion": "1.7.2",
+  "description": "Browse Markdown books as a responsive, tactile bookshelf.",
+  "author": "Ivan",
+  "isDesktopOnly": false
+}
