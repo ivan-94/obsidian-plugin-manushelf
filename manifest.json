@@ -1,9 +1,10 @@
 {
   "id": "manushelf",
   "name": "Manushelf",
-  "version": "0.9.0",
+  "version": "1.0.0",
   "minAppVersion": "1.7.2",
   "description": "Browse Markdown manuscripts on a responsive, tactile 3D bookshelf.",
   "author": "Ivan",
+  "authorUrl": "https://github.com/ivan-94",
   "isDesktopOnly": false
 }

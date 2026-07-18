@@ -9,6 +9,7 @@ import {
 } from "obsidian";
 
 import type { LibraryConfig } from "../catalog/library-config";
+import type { BookMetadataValues } from "./book-metadata-model";
 
 export interface CreateLibraryRequest {
   rootPath: string;
@@ -41,6 +42,7 @@ export class CreateLibraryModal extends Modal {
 
   override onOpen(): void {
     this.titleEl.setText("创建书库");
+    this.modalEl.addClass("manushelf-config-modal-shell");
     this.contentEl.addClass("manushelf-config-modal");
     const folders = this.app.vault.getAllFolders(true)
       .sort((left, right) => left.path.localeCompare(right.path));
@@ -83,7 +85,7 @@ export class CreateLibraryModal extends Modal {
         .setValue(String(this.rowsPerPage))
         .onChange((value) => { this.rowsPerPage = Number(value); }));
 
-    new Setting(this.contentEl)
+    const actions = new Setting(this.contentEl)
       .addButton((button) => button
         .setButtonText("取消")
         .onClick(() => this.close()))
@@ -112,6 +114,7 @@ export class CreateLibraryModal extends Modal {
             new Notice(error instanceof Error ? error.message : String(error));
           }
         }));
+    actions.settingEl.addClass("manushelf-config-modal__actions");
   }
 
   override onClose(): void {
@@ -133,6 +136,7 @@ export class EditLibraryModal extends Modal {
 
   override onOpen(): void {
     this.titleEl.setText("编辑书库");
+    this.modalEl.addClass("manushelf-config-modal-shell");
     this.contentEl.addClass("manushelf-config-modal");
     new Setting(this.contentEl).setName("名称").addText((text) => text
       .setValue(this.value.title ?? "")
@@ -156,7 +160,7 @@ export class EditLibraryModal extends Modal {
       .addOptions({ "1": "1 层", "2": "2 层", "3": "3 层" })
       .setValue(String(this.value.rowsPerPage))
       .onChange((value) => { this.value.rowsPerPage = Number(value); }));
-    new Setting(this.contentEl)
+    const actions = new Setting(this.contentEl)
       .addButton((button) => button.setButtonText("取消").onClick(() => this.close()))
       .addButton((button) => button.setButtonText("保存").setCta().onClick(async () => {
         try {
@@ -166,6 +170,7 @@ export class EditLibraryModal extends Modal {
           new Notice(error instanceof Error ? error.message : String(error));
         }
       }));
+    actions.settingEl.addClass("manushelf-config-modal__actions");
   }
 
   override onClose(): void {
@@ -183,36 +188,122 @@ function markdownEntries(folder: TFolder): string[] {
   return entries.sort((left, right) => left.localeCompare(right, undefined, { numeric: true }));
 }
 
-export class BookEntryModal extends Modal {
-  private entry: string;
+function imageEntries(folder: TFolder): string[] {
+  const entries: string[] = [];
+  Vault.recurseChildren(folder, (file) => {
+    if (!(file instanceof TFile) || !/^(?:png|jpe?g|webp|gif|avif)$/i.test(file.extension)) return;
+    const prefix = folder.path === "/" || folder.path === "" ? "" : `${folder.path}/`;
+    if (file.path.startsWith(prefix)) entries.push(file.path.slice(prefix.length));
+  });
+  return entries.sort((left, right) => left.localeCompare(right, undefined, { numeric: true }));
+}
+
+export interface BookMetadataModalInput {
+  values: BookMetadataValues;
+  automatic: BookMetadataValues;
+}
+
+export class BookMetadataModal extends Modal {
+  private readonly values: BookMetadataValues;
 
   constructor(
     app: App,
     private readonly folder: TFolder,
-    currentEntry: string,
-    private readonly onSubmit: (entry: string) => Promise<void>,
+    private readonly input: BookMetadataModalInput,
+    private readonly onSubmit: (values: BookMetadataValues) => Promise<void>,
   ) {
     super(app);
-    this.entry = currentEntry;
+    this.values = { ...input.values };
   }
 
   override onOpen(): void {
-    this.titleEl.setText(`设置图书入口：${this.folder.name}`);
+    this.titleEl.setText(`编辑图书信息：${this.folder.name}`);
+    this.modalEl.addClass("manushelf-config-modal-shell");
     this.contentEl.addClass("manushelf-config-modal");
     const availableEntries = markdownEntries(this.folder);
+    const availableImages = imageEntries(this.folder);
     const entries = [...availableEntries];
-    if (!entries.includes(this.entry)) entries.unshift(this.entry);
-    new Setting(this.contentEl)
-      .setName("入口页面")
-      .setDesc("默认是 index.md；点击图书后会打开这里选择的 Markdown 文件。")
-      .addDropdown((dropdown) => {
-        entries.forEach((entry) => dropdown.addOption(entry, entry));
-        dropdown.setValue(this.entry).onChange((value) => { this.entry = value; });
+    if (this.values.entry && !entries.includes(this.values.entry)) entries.unshift(this.values.entry);
+    const images = [...availableImages];
+    if (this.values.cover && !images.includes(this.values.cover)) images.unshift(this.values.cover);
+
+    let titleInput: { setValue(value: string): unknown } | undefined;
+    const titleSetting = new Setting(this.contentEl)
+      .setName("书名")
+      .setDesc(`自动发现：${this.input.automatic.title}`)
+      .addText((text) => {
+        titleInput = text;
+        text.setValue(this.values.title).onChange((value) => { this.values.title = value; });
       });
+    titleSetting.addExtraButton((button) => button
+      .setIcon("rotate-ccw")
+      .setTooltip("恢复自动发现")
+      .onClick(() => {
+        this.values.title = this.input.automatic.title;
+        titleInput?.setValue(this.values.title);
+      }));
+
+    let descriptionInput: { setValue(value: string): unknown } | undefined;
+    const descriptionSetting = new Setting(this.contentEl)
+      .setName("描述")
+      .setDesc("默认取入口页面的第一个正文段落；修改后会成为显式描述。")
+      .addTextArea((text) => {
+        descriptionInput = text;
+        text.setValue(this.values.description).onChange((value) => { this.values.description = value; });
+      });
+    descriptionSetting.addExtraButton((button) => button
+      .setIcon("rotate-ccw")
+      .setTooltip("恢复自动发现")
+      .onClick(() => {
+        this.values.description = this.input.automatic.description;
+        descriptionInput?.setValue(this.values.description);
+      }));
+
+    let coverDropdown: { setValue(value: string): unknown } | undefined;
+    const coverSetting = new Setting(this.contentEl)
+      .setName("封面")
+      .setDesc(this.input.automatic.cover
+        ? `自动发现：${this.input.automatic.cover}`
+        : "未自动发现 cover.<图片格式>；可选择书目录中的图片。")
+      .addDropdown((dropdown) => {
+        coverDropdown = dropdown;
+        dropdown.addOption("", "不使用封面图片");
+        images.forEach((image) => dropdown.addOption(image, image));
+        dropdown.setValue(this.values.cover ?? "").onChange((value) => {
+          this.values.cover = value || undefined;
+        });
+      });
+    coverSetting.addExtraButton((button) => button
+      .setIcon("rotate-ccw")
+      .setTooltip("恢复自动发现")
+      .onClick(() => {
+        this.values.cover = this.input.automatic.cover;
+        coverDropdown?.setValue(this.values.cover ?? "");
+      }));
+
+    let entryDropdown: { setValue(value: string): unknown } | undefined;
+    const entrySetting = new Setting(this.contentEl)
+      .setName("入口页面")
+      .setDesc(this.input.automatic.entry
+        ? `自动发现：${this.input.automatic.entry}`
+        : "未发现 Markdown 文件。")
+      .addDropdown((dropdown) => {
+        entryDropdown = dropdown;
+        entries.forEach((entry) => dropdown.addOption(entry, entry));
+        dropdown.setValue(this.values.entry ?? "").onChange((value) => { this.values.entry = value; });
+      });
+    entrySetting.addExtraButton((button) => button
+      .setIcon("rotate-ccw")
+      .setTooltip("恢复自动发现")
+      .onClick(() => {
+        this.values.entry = this.input.automatic.entry;
+        entryDropdown?.setValue(this.values.entry ?? "");
+      }));
+
     if (availableEntries.length === 0) {
       this.contentEl.createEl("p", { text: "这个目录中还没有 Markdown 文件。" });
     }
-    new Setting(this.contentEl)
+    const actions = new Setting(this.contentEl)
       .addButton((button) => button.setButtonText("取消").onClick(() => this.close()))
       .addButton((button) => button
         .setButtonText("保存")
@@ -220,12 +311,13 @@ export class BookEntryModal extends Modal {
         .setDisabled(availableEntries.length === 0)
         .onClick(async () => {
           try {
-            await this.onSubmit(this.entry);
+            await this.onSubmit({ ...this.values });
             this.close();
           } catch (error) {
             new Notice(error instanceof Error ? error.message : String(error));
           }
         }));
+    actions.settingEl.addClass("manushelf-config-modal__actions");
   }
 
   override onClose(): void {

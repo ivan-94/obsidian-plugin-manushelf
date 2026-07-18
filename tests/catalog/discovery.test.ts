@@ -36,6 +36,127 @@ class MemoryCatalogSource implements CatalogSource {
 }
 
 describe("discoverLibrary", () => {
+  it("uses the first naturally sorted Markdown file when a book has no index.md", async () => {
+    const source = new MemoryCatalogSource(
+      {
+        books: [{ type: "folder", path: "books/smart", name: "smart" }],
+        "books/smart": [
+          { type: "file", path: "books/smart/10-later.md", name: "10-later.md", basename: "10-later", extension: "md" },
+          { type: "file", path: "books/smart/2-start.md", name: "2-start.md", basename: "2-start", extension: "md" },
+        ],
+      },
+      {
+        "books/smart/10-later.md": "# Later",
+        "books/smart/2-start.md": "# Smart start\n\nAutomatically discovered.",
+      },
+    );
+
+    const snapshot = await discoverLibrary(source, "books", true);
+
+    expect(snapshot.books).toHaveLength(1);
+    expect(snapshot.books[0]).toMatchObject({
+      title: "Smart start",
+      description: "Automatically discovered.",
+      entryPath: "books/smart/2-start.md",
+      source: "virtual",
+      navigable: true,
+    });
+  });
+
+  it("does not mistake a library container for a book because nested folders contain Markdown", async () => {
+    const source = new MemoryCatalogSource(
+      {
+        books: [{ type: "folder", path: "books/container", name: "container" }],
+        "books/container": [{ type: "folder", path: "books/container/nested-book", name: "nested-book" }],
+        "books/container/nested-book": [
+          { type: "file", path: "books/container/nested-book/index.md", name: "index.md", basename: "index", extension: "md" },
+        ],
+      },
+      { "books/container/nested-book/index.md": "# Nested book" },
+    );
+
+    const snapshot = await discoverLibrary(source, "books", true);
+
+    expect(snapshot.books).toEqual([]);
+  });
+
+  it("prefers a root Markdown file before recursively discovered chapter files", async () => {
+    const source = new MemoryCatalogSource(
+      {
+        books: [{ type: "folder", path: "books/root-first", name: "root-first" }],
+        "books/root-first": [
+          { type: "folder", path: "books/root-first/chapters", name: "chapters" },
+          { type: "file", path: "books/root-first/zz-preface.md", name: "zz-preface.md", basename: "zz-preface", extension: "md" },
+        ],
+        "books/root-first/chapters": [
+          { type: "file", path: "books/root-first/chapters/01-start.md", name: "01-start.md", basename: "01-start", extension: "md" },
+        ],
+      },
+      {
+        "books/root-first/zz-preface.md": "# Root preface",
+        "books/root-first/chapters/01-start.md": "# Nested chapter",
+      },
+    );
+
+    const snapshot = await discoverLibrary(source, "books", true);
+
+    expect(snapshot.books[0]?.entryPath).toBe("books/root-first/zz-preface.md");
+  });
+
+  it("automatically discovers a case-insensitive cover image in the book directory", async () => {
+    const source = new MemoryCatalogSource(
+      {
+        books: [{ type: "folder", path: "books/covered", name: "covered" }],
+        "books/covered": [
+          { type: "file", path: "books/covered/index.md", name: "index.md", basename: "index", extension: "md" },
+          { type: "file", path: "books/covered/Cover.GIF", name: "Cover.GIF", basename: "Cover", extension: "GIF" },
+        ],
+      },
+      {
+        "books/covered/index.md": "# Covered",
+        "books/covered/Cover.GIF": "image-bytes",
+      },
+    );
+
+    const snapshot = await discoverLibrary(source, "books", true);
+
+    expect(snapshot.books[0]?.coverUrl).toBe("app://fixture/books/covered/Cover.GIF");
+  });
+
+  it("keeps automatic entry discovery when a manifest customizes metadata but not entry", async () => {
+    const source = new MemoryCatalogSource(
+      {
+        books: [{ type: "folder", path: "books/managed-smart", name: "managed-smart" }],
+        "books/managed-smart": [
+          { type: "file", path: "books/managed-smart/manifest.json", name: "manifest.json", basename: "manifest", extension: "json" },
+          { type: "file", path: "books/managed-smart/01-opening.md", name: "01-opening.md", basename: "01-opening", extension: "md" },
+        ],
+      },
+      {
+        "books/managed-smart/manifest.json": JSON.stringify({ schemaVersion: 1, title: "Custom title" }),
+        "books/managed-smart/01-opening.md": "# Discovered entry\n\nDerived description.",
+      },
+    );
+
+    const snapshot = await discoverLibrary(source, "books", true);
+
+    expect(snapshot.books[0]).toMatchObject({
+      title: "Custom title",
+      description: "Derived description.",
+      entryPath: "books/managed-smart/01-opening.md",
+      source: "manifest",
+      navigable: true,
+      metadata: {
+        automatic: {
+          title: "Discovered entry",
+          description: "Derived description.",
+          entry: "01-opening.md",
+        },
+        configured: { title: "Custom title" },
+      },
+    });
+  });
+
   it("uses index.md as the default entry and derives display metadata without chapter configuration", async () => {
     const source = new MemoryCatalogSource(
       {

@@ -45,6 +45,20 @@ export interface CatalogBook {
   appearance?: BookManifest["appearance"];
   chapterCount: number;
   source: "manifest" | "virtual";
+  metadata?: {
+    automatic: {
+      title: string;
+      description: string;
+      entry?: string;
+      cover?: string;
+    };
+    configured: {
+      title?: string;
+      description?: string;
+      entry?: string;
+      cover?: string;
+    };
+  };
   issues: CatalogIssue[];
   navigable: boolean;
 }
@@ -60,21 +74,57 @@ function joinPath(base: string, relative: string): string {
   return `${base.replace(/\/$/, "")}/${relative.replace(/^\.\//, "")}`;
 }
 
-function fallbackCoverUrl(source: CatalogSource, bookRoot: string): string | undefined {
-  for (const relative of [
-    "cover.webp",
-    "cover.png",
-    "cover.jpg",
-    "cover.jpeg",
-    "assets/cover.webp",
-    "assets/cover.png",
-    "assets/cover.jpg",
-    "assets/cover.jpeg",
-  ]) {
-    const url = source.getResourceUrl(joinPath(bookRoot, relative));
-    if (url) return url;
-  }
-  return undefined;
+function relativePath(bookRoot: string, path: string): string {
+  return path.startsWith(`${bookRoot}/`) ? path.slice(bookRoot.length + 1) : path;
+}
+
+const pathCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+function sortedMarkdown(files: SourceFileEntry[]): SourceFileEntry[] {
+  return files
+    .filter((file) => file.extension.toLowerCase() === "md")
+    .sort((left, right) => pathCollator.compare(left.path, right.path));
+}
+
+function automaticEntryFile(rootFiles: SourceFileEntry[]): SourceFileEntry | undefined {
+  const rootMarkdown = sortedMarkdown(rootFiles);
+  return rootMarkdown.find((file) => file.name.toLowerCase() === "index.md")
+    ?? rootMarkdown[0];
+}
+
+async function collectFiles(
+  source: CatalogSource,
+  entries: SourceEntry[],
+): Promise<SourceFileEntry[]> {
+  const files = entries.filter((entry): entry is SourceFileEntry => entry.type === "file");
+  const folders = entries.filter((entry): entry is SourceFolderEntry => entry.type === "folder");
+  const nested = await Promise.all(
+    folders.map(async (folder) => collectFiles(source, await source.listFolder(folder.path))),
+  );
+  return [...files, ...nested.flat()];
+}
+
+const coverExtensions = ["webp", "png", "jpg", "jpeg", "avif", "gif"] as const;
+
+function automaticCoverFile(files: SourceFileEntry[], bookRoot: string): SourceFileEntry | undefined {
+  const ranked = files.flatMap((file) => {
+    const relative = file.path.startsWith(`${bookRoot}/`)
+      ? file.path.slice(bookRoot.length + 1).toLowerCase()
+      : file.name.toLowerCase();
+    const extensionRank = coverExtensions.indexOf(file.extension.toLowerCase() as typeof coverExtensions[number]);
+    const locationRank = relative.startsWith("cover.") ? 0 : relative.startsWith("assets/cover.") ? 1 : -1;
+    return locationRank < 0 || extensionRank < 0 ? [] : [{ file, rank: locationRank * 100 + extensionRank }];
+  });
+  return ranked.sort((left, right) => left.rank - right.rank || pathCollator.compare(left.file.path, right.file.path))[0]?.file;
+}
+
+function fallbackCoverUrl(
+  source: CatalogSource,
+  bookRoot: string,
+  files: SourceFileEntry[],
+): string | undefined {
+  const file = automaticCoverFile(files, bookRoot);
+  return file ? source.getResourceUrl(file.path) : undefined;
 }
 
 async function recordFromManifest(
@@ -84,9 +134,16 @@ async function recordFromManifest(
   manifest: BookManifest,
   existingIssues: CatalogIssue[],
   kind: "manifest" | "virtual",
+  rootFiles: SourceFileEntry[],
+  files: SourceFileEntry[],
 ): Promise<CatalogBook> {
   const issues = [...existingIssues];
-  const entryPath = joinPath(bookRoot, manifest.entry);
+  const automaticEntry = automaticEntryFile(rootFiles);
+  const automaticEntryRelative = automaticEntry ? relativePath(bookRoot, automaticEntry.path) : undefined;
+  const resolvedEntry = manifest.entryConfigured
+    ? manifest.entry
+    : automaticEntryRelative ?? manifest.entry;
+  const entryPath = joinPath(bookRoot, resolvedEntry);
   const hasEntry = source.fileExists(entryPath);
   if (!hasEntry) {
     issues.push({
@@ -94,20 +151,26 @@ async function recordFromManifest(
       code: "ENTRY_NOT_FOUND",
       filePath: `${bookRoot}/manifest.json`,
       jsonPointer: "/entry",
-      message: `Book entry does not exist: ${manifest.entry}`,
+      message: `Book entry does not exist: ${resolvedEntry}`,
     });
   }
 
-  const inferred = hasEntry
+  const entryContent = hasEntry ? await source.readText(entryPath) : undefined;
+  const inferred = entryContent !== undefined
     ? createVirtualManifest({
         folderPath: bookRoot,
         folderName,
         index: {
           path: entryPath,
-          basename: manifest.entry.replace(/\.md$/i, "").split("/").at(-1) ?? "index",
-          content: await source.readText(entryPath),
+          basename: resolvedEntry.replace(/\.md$/i, "").split("/").at(-1) ?? "index",
+          content: entryContent,
         },
       }).value
+    : undefined;
+
+  const automaticCover = automaticCoverFile(files, bookRoot);
+  const automaticCoverRelative = automaticCover
+    ? relativePath(bookRoot, automaticCover.path)
     : undefined;
 
   let coverUrl: string | undefined;
@@ -123,7 +186,7 @@ async function recordFromManifest(
       });
     }
   } else {
-    coverUrl = fallbackCoverUrl(source, bookRoot);
+    coverUrl = fallbackCoverUrl(source, bookRoot, files);
   }
 
   return {
@@ -142,18 +205,35 @@ async function recordFromManifest(
     appearance: manifest.appearance,
     chapterCount: 0,
     source: kind,
+    metadata: {
+      automatic: {
+        title: inferred?.title ?? folderName,
+        description: inferred?.description ?? "No description provided.",
+        entry: automaticEntryRelative,
+        cover: automaticCoverRelative,
+      },
+      configured: kind === "manifest"
+        ? {
+            title: manifest.title,
+            description: manifest.description,
+            entry: manifest.entryConfigured ? manifest.entry : undefined,
+            cover: manifest.cover,
+          }
+        : {},
+    },
     issues,
     navigable: hasEntry && !issues.some((issue) => issue.severity === "error"),
   };
 }
 
-async function discoverBook(
+export async function discoverBook(
   source: CatalogSource,
   folder: SourceFolderEntry,
   includeUnmanagedBooks: boolean,
 ): Promise<CatalogBook | undefined> {
   const entries = await source.listFolder(folder.path);
   const files = entries.filter((entry): entry is SourceFileEntry => entry.type === "file");
+  const allFiles = await collectFiles(source, entries);
   const manifestFile = files.find((file) => file.name === "manifest.json");
 
   if (manifestFile) {
@@ -172,11 +252,20 @@ async function discoverBook(
         navigable: false,
       };
     }
-    return recordFromManifest(source, folder.path, folder.name, parsed.value, parsed.issues, "manifest");
+    return recordFromManifest(
+      source,
+      folder.path,
+      folder.name,
+      parsed.value,
+      parsed.issues,
+      "manifest",
+      files,
+      allFiles,
+    );
   }
 
   if (!includeUnmanagedBooks) return undefined;
-  const indexFile = files.find((file) => file.name.toLowerCase() === "index.md");
+  const indexFile = automaticEntryFile(files);
   if (!indexFile) return undefined;
 
   const index = {
@@ -190,7 +279,16 @@ async function discoverBook(
     folderName: folder.name,
     index,
   });
-  return recordFromManifest(source, folder.path, folder.name, virtual.value, virtual.issues, "virtual");
+  return recordFromManifest(
+    source,
+    folder.path,
+    folder.name,
+    virtual.value,
+    virtual.issues,
+    "virtual",
+    files,
+    allFiles,
+  );
 }
 
 export async function discoverLibrary(

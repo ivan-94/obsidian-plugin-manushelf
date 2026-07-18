@@ -2,9 +2,20 @@
 
 Manushelf turns a folder of Markdown manuscripts into a responsive, tactile 3D bookshelf inside Obsidian.
 
-Each direct child folder is one book. By default, clicking a book opens that folder's `index.md`. If a book needs a different entry page, choose it from the folder context menu—no hand-written JSON is required.
+Each direct child folder is one book. Manushelf prefers that folder's `index.md`, then its first naturally sorted Markdown file. It also discovers `cover.<image type>` automatically. Use **编辑图书信息** from the book folder menu when you want to override the discovered title, description, cover, or entry—no hand-written JSON is required.
 
-![Responsive Manushelf reference](docs/specs/assets/responsive-library-reference.png)
+![A book opening from the Manushelf bookshelf](docs/assets/screenshots/manushelf-book-opening.png)
+
+## Preview
+
+Manushelf follows Obsidian's light or dark appearance and rearranges the physical shelf for narrow mobile leaves.
+
+![Manushelf in dark mode](docs/assets/screenshots/manushelf-dark.png)
+
+<p align="center">
+  <img src="docs/assets/screenshots/manushelf-mobile.png" width="320" alt="Responsive Manushelf bookshelf on mobile">
+  <img src="docs/assets/screenshots/manushelf-book-editor-mobile.png" width="320" alt="Prefilled Manushelf book editor on mobile">
+</p>
 
 ## Features
 
@@ -13,7 +24,7 @@ Each direct child folder is one book. By default, clicking a book opens that fol
 - Light and dark rendering, system/Obsidian theme following, reduced motion, and configurable quality profiles.
 - Search and pagination in a compact header; management actions stay in Obsidian commands and context menus.
 - Directly open and restore `index.library` files through Obsidian's public FileView API.
-- Create and edit libraries with forms, and choose a book entry from existing Markdown files.
+- Create and edit libraries with forms, and edit prefilled book information without hand-writing JSON.
 - Accessible cover-list fallback when WebGL is unavailable or explicitly disabled.
 - Offline and self-contained: no account, telemetry, remote services, or runtime network requests.
 
@@ -32,8 +43,8 @@ books/
 
 1. Right-click `books/` and select **在此创建书库**, or run **创建书库** from the command palette.
 2. Open the generated `books/index.library` file.
-3. `first-book` works immediately because it has `index.md`.
-4. Right-click `second-book`, select **设置图书入口**, and choose `start.md`.
+3. Both books work immediately: `first-book` uses `index.md`; `second-book` uses its first naturally sorted Markdown file.
+4. To customize either book, right-click its folder and select **编辑图书信息**. The form is prefilled from automatic discovery and lets you override the title, description, cover, or entry.
 
 You can also right-click any folder and choose **作为书库打开** for a temporary view. Use the view action **保存为书库** when you want a persistent `.library` file.
 
@@ -59,16 +70,19 @@ The UI creates and edits this JSON file:
 
 ### Optional `manifest.json`
 
-A book does not need a manifest when its entry is `index.md`. For another entry, Manushelf writes the smallest possible file:
+A book does not need a manifest when automatic discovery is sufficient. Manushelf only writes fields that differ from the discovered values. For example:
 
 ```json
 {
   "schemaVersion": 1,
+  "title": "Production Kubernetes",
+  "description": "A practical operations handbook.",
+  "cover": "art/custom-cover.webp",
   "entry": "reader/start.md"
 }
 ```
 
-Legacy metadata fields remain readable, but Manushelf does not infer or configure chapters. Display title and description come from the entry page's first H1 and first paragraph; `cover.webp/png/jpg` is discovered automatically in the book root or `assets/`.
+Unchanged fields remain automatic and reset buttons remove their overrides. Display title and description come from the entry page's first H1 and first paragraph. Cover discovery supports `cover.webp/png/jpg/jpeg/avif/gif` in the book root, with `assets/cover.*` as a fallback. Manushelf does not infer or configure chapters.
 
 See [the canonical protocol](docs/specs/002-library-and-book-protocol.md) and [JSON Schemas](docs/specs/schemas/).
 
@@ -102,7 +116,7 @@ npm run check
 npm run release:check
 ```
 
-Create a GitHub release whose tag exactly matches `manifest.json` (for example `0.9.0`) and attach `main.js`, `manifest.json`, and `styles.css`.
+Create a GitHub release whose tag exactly matches `manifest.json` (for example `1.0.0`) and attach `main.js`, `manifest.json`, and `styles.css`. See the [release runbook](docs/specs/008-release-runbook.md) for the complete Community Plugins process.
 
 ## Privacy and security
 
@@ -116,4 +130,4 @@ Source code is MIT licensed. Three.js and Preact are MIT licensed. Runtime PBR/H
 
 ## Project status
 
-`0.9.0` is the production-candidate build intended for real-vault acceptance before the initial Community directory `1.0.0` release. The production roadmap and release gates are in [007](docs/specs/007-production-and-marketplace-roadmap.md).
+`1.0.0` is the initial Community Plugins release candidate. The production roadmap and release gates are in [007](docs/specs/007-production-and-marketplace-roadmap.md), with exact release operations in [008](docs/specs/008-release-runbook.md).

@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { serializeLibraryConfig, updateBookEntryContent } from "../../src/catalog/config-write";
+import {
+  serializeLibraryConfig,
+  updateBookEntryContent,
+  updateBookMetadataContent,
+} from "../../src/catalog/config-write";
 import type { LibraryConfig } from "../../src/catalog/library-config";
 
 describe("updateBookEntryContent", () => {
@@ -41,6 +45,39 @@ describe("updateBookEntryContent", () => {
       );
     },
   );
+});
+
+describe("updateBookMetadataContent", () => {
+  it("creates a manifest containing user-defined display metadata and entry", () => {
+    const result = updateBookMetadataContent(
+      undefined,
+      {
+        title: "A deliberately named book",
+        description: "A description chosen by the reader.",
+        cover: "art/cover.avif",
+        entry: "chapters/01-start.md",
+      },
+      "books/example",
+    );
+
+    expect(result).toEqual({
+      ok: true,
+      content: '{\n  "schemaVersion": 1,\n  "title": "A deliberately named book",\n  "description": "A description chosen by the reader.",\n  "cover": "art/cover.avif",\n  "entry": "chapters/01-start.md"\n}\n',
+    });
+  });
+
+  it("restores automatic fields while preserving metadata the editor does not own", () => {
+    const result = updateBookMetadataContent(
+      '{"schemaVersion":1,"title":"Old","description":"Old description","cover":"old.png","entry":"start.md","authors":["Ivan"],"future":{"keep":true}}',
+      {},
+      "books/example",
+    );
+
+    expect(result).toEqual({
+      ok: true,
+      content: '{\n  "schemaVersion": 1,\n  "authors": [\n    "Ivan"\n  ],\n  "future": {\n    "keep": true\n  }\n}\n',
+    });
+  });
 });
 
 describe("serializeLibraryConfig", () => {

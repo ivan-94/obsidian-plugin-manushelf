@@ -71,6 +71,7 @@ export function createVirtualManifest(input: VirtualBookInput): VirtualManifestR
       title: inferBookTitle(input.index.content, input.folderName),
       description: inferBookDescription(input.index.content),
       entry,
+      entryConfigured: false,
       chapters: [],
     },
     issues: [],

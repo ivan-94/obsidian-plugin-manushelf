@@ -22,11 +22,17 @@ const expect = (condition, message) => {
 
 expect(manifest.id === "manushelf", "manifest.id must remain 'manushelf'");
 expect(manifest.name === "Manushelf", "manifest.name must remain 'Manushelf'");
+expect(/^[a-z][a-z-]*$/.test(manifest.id), "manifest.id must contain lowercase letters and hyphens only");
+expect(!manifest.id.includes("obsidian"), "manifest.id must not contain 'obsidian'");
+expect(!manifest.id.endsWith("plugin"), "manifest.id must not end with 'plugin'");
 expect(manifest.version === packageJson.version, "manifest.json and package.json versions must match");
 expect(/^\d+\.\d+\.\d+$/.test(manifest.version), "version must use x.y.z format");
 expect(typeof manifest.minAppVersion === "string", "manifest.minAppVersion is required");
 expect(versions[manifest.version] === manifest.minAppVersion, "versions.json must map the current version to minAppVersion");
 expect(manifest.isDesktopOnly === false, "Manushelf is intended to remain mobile-installable");
+expect(typeof manifest.description === "string" && manifest.description.length > 0, "manifest.description is required");
+expect(typeof manifest.author === "string" && manifest.author.length > 0, "manifest.author is required");
+expect(/^https:\/\//.test(manifest.authorUrl ?? ""), "manifest.authorUrl must be an HTTPS URL");
 
 for (const path of [...requiredArtifacts, ...requiredRepositoryFiles]) {
   try {

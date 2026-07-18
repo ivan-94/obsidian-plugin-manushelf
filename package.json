@@ -1,6 +1,6 @@
 {
   "name": "manushelf",
-  "version": "0.9.0",
+  "version": "1.0.0",
   "description": "A responsive, tactile 3D bookshelf for Markdown manuscripts.",
   "type": "module",
   "private": true,
@@ -12,6 +12,7 @@
     "visual:build": "node scripts/build-visual-harness.mjs",
     "visual:serve": "npm run visual:build && python3 -m http.server 4173",
     "visual:capture": "node scripts/capture-visual-harness.mjs",
+    "visual:modal": "node scripts/capture-config-modal.mjs",
     "generate:validators": "node scripts/generate-validators.mjs",
     "dev": "node esbuild.config.mjs",
     "build": "npm run generate:validators && node esbuild.config.mjs production && node scripts/check-bundle-budget.mjs",

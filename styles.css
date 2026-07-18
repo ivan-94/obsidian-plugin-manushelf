@@ -392,13 +392,117 @@
   transform: translateX(50%);
 }
 
+.manushelf-config-modal-shell {
+  width: min(640px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+}
+
+.manushelf-config-modal-shell .modal-content,
+.manushelf-config-modal {
+  min-width: 0;
+  overflow-x: clip;
+}
+
 .manushelf-config-modal .setting-item {
+  min-width: 0;
   align-items: center;
 }
 
+.manushelf-config-modal .setting-item-info,
+.manushelf-config-modal .setting-item-control {
+  min-width: 0;
+}
+
+.manushelf-config-modal .setting-item-info {
+  flex: 1 1 220px;
+}
+
+.manushelf-config-modal .setting-item-control {
+  flex: 0 1 360px;
+  max-width: 100%;
+}
+
 .manushelf-config-modal .setting-item-control select,
-.manushelf-config-modal .setting-item-control input {
-  min-width: min(320px, 48vw);
+.manushelf-config-modal .setting-item-control input,
+.manushelf-config-modal .setting-item-control textarea {
+  flex: 1 1 0;
+  width: min(100%, 340px);
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.manushelf-config-modal .setting-item-control .clickable-icon {
+  flex: 0 0 auto;
+}
+
+.manushelf-config-modal .setting-item-control textarea {
+  min-height: 96px;
+  resize: vertical;
+}
+
+.manushelf-config-modal__actions .setting-item-info {
+  display: none;
+}
+
+.manushelf-config-modal__actions .setting-item-control {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+}
+
+@media (max-width: 600px) {
+  .manushelf-config-modal-shell {
+    width: calc(100vw - 20px);
+    max-width: calc(100vw - 20px);
+    max-height: calc(100dvh - max(16px, env(safe-area-inset-top)) - 8px);
+  }
+
+  .manushelf-config-modal-shell .modal-content {
+    overscroll-behavior: contain;
+  }
+
+  .manushelf-config-modal .setting-item:not(.manushelf-config-modal__actions) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .manushelf-config-modal .setting-item-info,
+  .manushelf-config-modal .setting-item-control {
+    width: 100%;
+    max-width: 100%;
+    flex-basis: auto;
+  }
+
+  .manushelf-config-modal .setting-item-control {
+    justify-content: stretch;
+  }
+
+  .manushelf-config-modal .setting-item-control select,
+  .manushelf-config-modal .setting-item-control input,
+  .manushelf-config-modal .setting-item-control textarea {
+    width: 100%;
+  }
+
+  .manushelf-config-modal__actions {
+    position: sticky;
+    z-index: 2;
+    bottom: calc(-1 * var(--size-4-3));
+    margin-top: 4px;
+    padding-bottom: max(var(--size-4-3), env(safe-area-inset-bottom));
+    background: var(--modal-background);
+  }
+
+  .manushelf-config-modal__actions .setting-item-control {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .manushelf-config-modal__actions button {
+    width: 100%;
+    margin: 0;
+  }
 }
 
 @container (max-width: 619px) {
