@@ -1,6 +1,6 @@
 {
   "name": "manushelf",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "A responsive, tactile 3D bookshelf for Markdown manuscripts.",
   "type": "module",
   "private": true,
