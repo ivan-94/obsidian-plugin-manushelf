@@ -3,16 +3,17 @@ import {
   FileView,
   ItemView,
   normalizePath,
+  TFile,
+  TFolder,
   type App,
   type TAbstractFile,
-  type TFile,
   type ViewStateResult,
   type WorkspaceLeaf,
 } from "obsidian";
 
 import { parseLibraryConfig, type LibraryConfig } from "../catalog/library-config";
-import type { MotionSetting } from "../motion/motion-policy";
 import { resolveLibraryRoot } from "../platform/vault-catalog-source";
+import type { ManushelfSettings } from "../settings-model";
 import { LibraryRenderer } from "./library-renderer";
 
 export const LIBRARY_FILE_VIEW = "tactile-library-file";
@@ -55,10 +56,10 @@ abstract class LibraryViewSupport {
     app: App,
     leaf: WorkspaceLeaf,
     contentEl: HTMLElement,
-    getMotionSetting: () => MotionSetting,
+    getSettings: () => ManushelfSettings,
   ): LibraryRenderer {
     this.renderer?.dispose();
-    this.renderer = new LibraryRenderer(app, leaf, contentEl, getMotionSetting);
+    this.renderer = new LibraryRenderer(app, leaf, contentEl, getSettings);
     return this.renderer;
   }
 
@@ -74,11 +75,12 @@ export class LibraryFileView extends FileView {
     dispose = this.disposeRenderer.bind(this);
     current = (): LibraryRenderer | undefined => this.renderer;
   })();
-  private displayText = "Tactile Library";
+  private displayText = "Manushelf";
 
   constructor(
     leaf: WorkspaceLeaf,
-    private readonly getMotionSetting: () => MotionSetting,
+    private readonly getSettings: () => ManushelfSettings,
+    private readonly actions: { editLibrary: (file: TFile) => Promise<void> },
   ) {
     super(leaf);
   }
@@ -98,10 +100,16 @@ export class LibraryFileView extends FileView {
   override async onOpen(): Promise<void> {
     this.contentEl.addClass("tactile-library-view-content");
     registerCatalogEvents(this, this.app, this.support.current);
+    this.addAction("settings-2", "编辑书库", () => {
+      if (this.file) void this.actions.editLibrary(this.file);
+    });
+    this.registerEvent(this.app.vault.on("modify", (file) => {
+      if (file instanceof TFile && file === this.file) void this.onLoadFile(file);
+    }));
   }
 
   override async onLoadFile(file: TFile): Promise<void> {
-    const renderer = this.support.create(this.app, this.leaf, this.contentEl, this.getMotionSetting);
+    const renderer = this.support.create(this.app, this.leaf, this.contentEl, this.getSettings);
     const raw = await this.app.vault.cachedRead(file);
     const parsed = parseLibraryConfig(raw, file.path);
     if (!parsed.ok) {
@@ -121,6 +129,10 @@ export class LibraryFileView extends FileView {
   override async onClose(): Promise<void> {
     this.support.dispose();
   }
+
+  refreshSettings(): void {
+    this.support.current()?.refreshSettings();
+  }
 }
 
 interface FolderViewState extends Record<string, unknown> {
@@ -137,7 +149,8 @@ export class LibraryFolderView extends ItemView {
 
   constructor(
     leaf: WorkspaceLeaf,
-    private readonly getMotionSetting: () => MotionSetting,
+    private readonly getSettings: () => ManushelfSettings,
+    private readonly actions: { saveLibrary: (rootPath: string) => void },
   ) {
     super(leaf);
   }
@@ -148,7 +161,7 @@ export class LibraryFolderView extends ItemView {
 
   override getDisplayText(): string {
     const segments = this.rootPath.split("/").filter(Boolean);
-    return segments.at(-1) ?? "Tactile Library";
+    return segments.at(-1) ?? "Manushelf";
   }
 
   override getIcon(): string {
@@ -169,15 +182,28 @@ export class LibraryFolderView extends ItemView {
   override async onOpen(): Promise<void> {
     this.contentEl.addClass("tactile-library-view-content");
     registerCatalogEvents(this, this.app, this.support.current);
+    this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
+      if (!(file instanceof TFolder)) return;
+      if (this.rootPath === oldPath) this.rootPath = file.path;
+      else if (this.rootPath.startsWith(`${oldPath}/`)) {
+        this.rootPath = `${file.path}${this.rootPath.slice(oldPath.length)}`;
+      } else return;
+      void this.start();
+    }));
+    this.addAction("save", "保存为书库", () => this.actions.saveLibrary(this.rootPath));
     await this.start();
   }
 
   private async start(): Promise<void> {
-    const renderer = this.support.create(this.app, this.leaf, this.contentEl, this.getMotionSetting);
+    const renderer = this.support.create(this.app, this.leaf, this.contentEl, this.getSettings);
     await renderer.setLibrary(this.rootPath, this.rootPath, defaultConfig());
   }
 
   override async onClose(): Promise<void> {
     this.support.dispose();
+  }
+
+  refreshSettings(): void {
+    this.support.current()?.refreshSettings();
   }
 }

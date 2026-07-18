@@ -1,9 +1,9 @@
 {
-  "id": "tactile-library",
-  "name": "Tactile Library",
-  "version": "0.1.0",
+  "id": "manushelf",
+  "name": "Manushelf",
+  "version": "0.9.0",
   "minAppVersion": "1.7.2",
-  "description": "Browse Markdown books as a responsive, tactile bookshelf.",
+  "description": "Browse Markdown manuscripts on a responsive, tactile 3D bookshelf.",
   "author": "Ivan",
   "isDesktopOnly": false
 }

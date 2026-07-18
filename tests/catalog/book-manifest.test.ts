@@ -1,9 +1,31 @@
 import { describe, expect, it } from "vitest";
 
-import { parseBookManifest } from "../../src/catalog/book-manifest";
+import { parseBookManifest, type BookManifest } from "../../src/catalog/book-manifest";
 
 describe("parseBookManifest", () => {
-  it("accepts a valid book manifest and preserves human chapter labels", () => {
+  it("accepts an entry-only manifest and defaults the entry to index.md", () => {
+    const result = parseBookManifest(
+      JSON.stringify({ schemaVersion: 1 }),
+      "outputs/books/minimal",
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.entry).toBe("index.md");
+  });
+
+  it("keeps forward-compatible fields that the current UI does not understand", () => {
+    const result = parseBookManifest(
+      JSON.stringify({ schemaVersion: 1, future: { keep: true } }),
+      "outputs/books/future",
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect((result.value as BookManifest & { future: unknown }).future).toEqual({ keep: true });
+  });
+
+  it("accepts valid legacy chapter metadata without using it for navigation", () => {
     const result = parseBookManifest(
       JSON.stringify({
         schemaVersion: 1,
@@ -26,8 +48,24 @@ describe("parseBookManifest", () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.value.chapters[0]).toMatchObject({ label: "05A" });
+    expect(result.value.chapters).toEqual([]);
     expect(result.value.entry).toBe("00-前言.md");
+  });
+
+  it("ignores malformed legacy chapter metadata because chapters are no longer configured", () => {
+    const result = parseBookManifest(
+      JSON.stringify({
+        schemaVersion: 1,
+        entry: "index.md",
+        chapters: [{ oldShape: true }, "historic-value"],
+      }),
+      "outputs/books/legacy",
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.entry).toBe("index.md");
+    expect(result.value.chapters).toEqual([]);
   });
 
   it("rejects entry paths that escape the book directory", () => {
@@ -56,32 +94,4 @@ describe("parseBookManifest", () => {
     );
   });
 
-  it("rejects duplicate chapter ids across nested parts", () => {
-    const result = parseBookManifest(
-      JSON.stringify({
-        schemaVersion: 1,
-        id: "duplicate-nodes",
-        title: "Duplicate nodes",
-        description: "A manifest with duplicate node ids.",
-        entry: "first.md",
-        chapters: [
-          { type: "chapter", id: "same", title: "First", path: "first.md" },
-          {
-            type: "part",
-            id: "part-one",
-            title: "Part one",
-            children: [
-              { type: "chapter", id: "same", title: "Second", path: "second.md" },
-            ],
-          },
-        ],
-      }),
-      "outputs/books/duplicate-nodes",
-    );
-
-    expect(result.ok).toBe(false);
-    expect(result.issues).toContainEqual(
-      expect.objectContaining({ code: "NODE_ID_DUPLICATE", jsonPointer: "/chapters/1/children/0/id" }),
-    );
-  });
 });

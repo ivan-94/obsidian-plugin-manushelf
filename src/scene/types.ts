@@ -2,6 +2,8 @@ export interface SceneBook {
   id: string;
   title: string;
   subtitle?: string;
+  coverUrl?: string;
+  accent?: string;
   material?: "cloth" | "leather" | "paper";
   navigable?: boolean;
 }

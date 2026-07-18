@@ -6,6 +6,8 @@ import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
 import { createBookCoverTexture } from "./book-cover-texture";
 import { layoutBooks, resolveSceneProfile, type SceneProfileConfig } from "./scene-layout";
 import type { LibrarySceneAssetUrls, LibrarySceneTheme, SceneBook } from "./types";
+import type { ResolvedMotionMode } from "../motion/motion-policy";
+import type { RenderingQuality } from "../settings-model";
 
 interface SurfaceMaps {
   normal: THREE.Texture;
@@ -28,6 +30,7 @@ interface BookInstance {
   basePosition: THREE.Vector3;
   baseScale: THREE.Vector3;
   coverTexture: THREE.Texture;
+  artworkMaterial?: THREE.MeshPhysicalMaterial;
   coverMixer?: THREE.AnimationMixer;
   coverAction?: THREE.AnimationAction;
   coverAnimationRemaining: number;
@@ -37,6 +40,7 @@ export interface LibrarySceneOptions {
   assets: LibrarySceneAssetUrls;
   continuous?: boolean;
   theme?: LibrarySceneTheme;
+  quality?: RenderingQuality;
   onReady?: () => void;
   onError?: (error: Error) => void;
   onSelect?: (book: SceneBook, openInNewLeaf: boolean) => void;
@@ -45,6 +49,38 @@ export interface LibrarySceneOptions {
 const COVER_COLORS = ["#315047", "#d8cbb2", "#304866", "#738995", "#9a5c49"] as const;
 const COVER_OPEN_DURATION_SECONDS = 0.78;
 const COVER_CLOSE_DURATION_SECONDS = 0.52;
+
+export type SceneTransitionResult = "completed" | "cancelled";
+
+interface SceneTransition {
+  kind: "open" | "restore";
+  bookId: string;
+  resolve: (result: SceneTransitionResult) => void;
+}
+
+function visualSeed(id: string): number {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < id.length; index += 1) {
+    hash ^= id.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+function sameBooks(left: SceneBook[], right: SceneBook[]): boolean {
+  if (left.length !== right.length) return false;
+  return left.every((book, index) => {
+    const other = right[index];
+    return other !== undefined &&
+      book.id === other.id &&
+      book.title === other.title &&
+      book.subtitle === other.subtitle &&
+      book.coverUrl === other.coverUrl &&
+      book.accent === other.accent &&
+      book.material === other.material &&
+      book.navigable === other.navigable;
+  });
+}
 
 function ensureAoUv(mesh: THREE.Mesh): void {
   const geometry = mesh.geometry as THREE.BufferGeometry;
@@ -103,19 +139,21 @@ export class LibraryScene {
   private lastFrameTime = performance.now();
   private disposed = false;
   private theme: LibrarySceneTheme = "light";
+  private transition?: SceneTransition;
 
   constructor(private readonly canvas: HTMLCanvasElement, options: LibrarySceneOptions) {
     this.options = options;
+    const quality = options.quality ?? "auto";
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: quality !== "battery",
       alpha: false,
-      powerPreference: "high-performance",
-      preserveDrawingBuffer: true,
+      powerPreference: quality === "high" ? "high-performance" : "default",
+      preserveDrawingBuffer: false,
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = quality !== "battery";
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this.scene.add(this.bookLayer);
@@ -143,6 +181,8 @@ export class LibraryScene {
     canvas.addEventListener("pointermove", this.onPointerMove);
     canvas.addEventListener("pointerleave", this.onPointerLeave);
     canvas.addEventListener("click", this.onClick);
+    canvas.addEventListener("webglcontextlost", this.onContextLost);
+    canvas.addEventListener("webglcontextrestored", this.onContextRestored);
     this.setTheme(options.theme ?? "light");
   }
 
@@ -216,6 +256,11 @@ export class LibraryScene {
       ]);
 
       const textures = [woodColor, woodNormal, woodRoughness, woodAo, paperColor, clothNormal, clothRoughness, clothAo, leatherNormal, leatherRoughness, leatherAo];
+      if (this.disposed) {
+        textures.forEach((texture) => texture.dispose());
+        hdr.dispose();
+        return;
+      }
       textures.forEach((texture) => this.textureResources.add(texture));
       tuneTexture(woodColor, true);
       tuneTexture(woodNormal);
@@ -260,6 +305,8 @@ export class LibraryScene {
   }
 
   setBooks(books: SceneBook[]): void {
+    if (sameBooks(this.books, books)) return;
+    this.cancelSelection("books-changed");
     this.books = books;
     if (!this.assets) return;
     this.replaceBooks(books);
@@ -269,6 +316,60 @@ export class LibraryScene {
 
   select(index: number): void {
     this.beginSelection(index);
+    this.requestFrame();
+  }
+
+  openBook(bookId: string, motionMode: ResolvedMotionMode): Promise<SceneTransitionResult> {
+    const index = this.bookInstances.findIndex((instance) => instance.book.id === bookId);
+    if (index < 0 || this.disposed) return Promise.resolve("cancelled");
+    this.cancelTransition("cancelled");
+    if (motionMode === "reduced") return Promise.resolve("completed");
+    this.beginSelection(index);
+    this.requestFrame();
+    return new Promise((resolve) => {
+      this.transition = { kind: "open", bookId, resolve };
+    });
+  }
+
+  restoreBook(bookId: string, motionMode: ResolvedMotionMode): Promise<void> {
+    const selected = this.bookInstances[this.selectedIndex];
+    if (!selected || selected.book.id !== bookId || this.disposed) return Promise.resolve();
+    this.cancelTransition("cancelled");
+    if (motionMode === "reduced") {
+      this.snapClosed();
+      return Promise.resolve();
+    }
+    this.beginSelection(-1);
+    this.requestFrame();
+    return new Promise((resolve) => {
+      this.transition = { kind: "restore", bookId, resolve: () => resolve() };
+    });
+  }
+
+  cancelSelection(_reason: string): void {
+    this.cancelTransition("cancelled");
+    if (this.selectedIndex >= 0) {
+      this.beginSelection(-1);
+      this.requestFrame();
+    }
+  }
+
+  private cancelTransition(result: SceneTransitionResult): void {
+    const transition = this.transition;
+    this.transition = undefined;
+    transition?.resolve(result);
+  }
+
+  private snapClosed(): void {
+    this.selectedIndex = -1;
+    this.bookInstances.forEach((instance) => {
+      instance.coverAction?.stop();
+      if (instance.coverAction) instance.coverAction.time = 0;
+      instance.coverAnimationRemaining = 0;
+      instance.root.position.copy(instance.basePosition);
+      instance.root.rotation.y = 0;
+      instance.root.scale.copy(instance.baseScale);
+    });
     this.requestFrame();
   }
 
@@ -321,10 +422,15 @@ export class LibraryScene {
     for (const instance of this.bookInstances) {
       instance.coverMixer?.stopAllAction();
       instance.coverTexture.dispose();
+      this.textureResources.delete(instance.coverTexture);
       instance.root.traverse((object) => {
         if (!isMesh(object)) return;
+        if (object.name.includes("Artwork")) object.geometry.dispose();
         const materials = Array.isArray(object.material) ? object.material : [object.material];
-        materials.forEach((value) => value.dispose());
+        materials.forEach((value) => {
+          value.dispose();
+          this.materialResources.delete(value);
+        });
       });
       this.bookLayer.remove(instance.root);
     }
@@ -334,21 +440,22 @@ export class LibraryScene {
     if (!this.assets) return;
 
     books.forEach((book, index) => {
-      const usePaperback = index % 4 === 1;
+      const seed = visualSeed(book.id);
+      const usePaperback = seed % 4 === 1;
       const model = cloneSkinned((usePaperback ? this.assets!.paperback : this.assets!.hardcover).scene) as THREE.Group;
       const root = new THREE.Group();
       root.name = `BookInstance_${index}`;
       root.userData.bookIndex = index;
       root.userData.navigable = book.navigable !== false;
       root.add(model);
-      const widthScale = [1.05, 0.97, 1.1, 1.02, 1.08][index % 5] ?? 1;
-      const heightScale = [1.0, 0.96, 1.03, 0.94, 0.99][index % 5] ?? 1;
-      const depthScale = [1.08, 0.88, 1.0, 0.9, 1.12][index % 5] ?? 1;
+      const widthScale = [1.05, 0.97, 1.1, 1.02, 1.08][seed % 5] ?? 1;
+      const heightScale = [1.0, 0.96, 1.03, 0.94, 0.99][(seed >>> 3) % 5] ?? 1;
+      const depthScale = [1.08, 0.88, 1.0, 0.9, 1.12][(seed >>> 6) % 5] ?? 1;
       root.scale.set(widthScale, heightScale, depthScale);
-      root.rotation.z = [0.012, -0.008, 0.007, -0.01, 0.014][index % 5] ?? 0;
-      const coverTexture = createBookCoverTexture(book, index);
+      root.rotation.z = [0.012, -0.008, 0.007, -0.01, 0.014][(seed >>> 9) % 5] ?? 0;
+      const coverTexture = createBookCoverTexture(book, seed);
       this.textureResources.add(coverTexture);
-      this.configureBook(model, book, index, coverTexture, usePaperback);
+      const artworkMaterial = this.configureBook(model, book, seed, coverTexture, usePaperback);
       const coverClip = usePaperback ? undefined : this.assets!.hardcover.animations.find((clip) => clip.name === "cover_open");
       const coverMixer = coverClip ? new THREE.AnimationMixer(model) : undefined;
       const coverAction = coverMixer && coverClip ? coverMixer.clipAction(coverClip) : undefined;
@@ -362,20 +469,22 @@ export class LibraryScene {
         basePosition: new THREE.Vector3(),
         baseScale: root.scale.clone(),
         coverTexture,
+        artworkMaterial,
         coverMixer,
         coverAction,
         coverAnimationRemaining: 0,
       };
       this.bookInstances.push(instance);
       this.bookLayer.add(root);
+      if (book.coverUrl) void this.loadBookCover(instance, book.coverUrl);
     });
     this.layout();
   }
 
-  private configureBook(model: THREE.Group, book: SceneBook, index: number, coverTexture: THREE.Texture, paperback: boolean): void {
-    if (!this.assets) return;
+  private configureBook(model: THREE.Group, book: SceneBook, index: number, coverTexture: THREE.Texture, paperback: boolean): THREE.MeshPhysicalMaterial | undefined {
+    if (!this.assets) return undefined;
     const surface = book.material === "leather" ? this.assets.leather : this.assets.cloth;
-    const baseColor = COVER_COLORS[index % COVER_COLORS.length] ?? COVER_COLORS[0];
+    const baseColor = book.accent ?? COVER_COLORS[index % COVER_COLORS.length] ?? COVER_COLORS[0];
     const coverMaterial = this.trackMaterial(new THREE.MeshPhysicalMaterial({
       color: baseColor,
       normalMap: surface.normal,
@@ -428,14 +537,14 @@ export class LibraryScene {
       artwork.castShadow = false;
       artwork.receiveShadow = true;
       model.add(artwork);
-      return;
+      return artworkMaterial;
     }
 
     const cover = model.getObjectByName("CoverFront");
-    if (!cover || !isMesh(cover)) return;
+    if (!cover || !isMesh(cover)) return undefined;
     cover.geometry.computeBoundingBox();
     const bounds = cover.geometry.boundingBox;
-    if (!bounds) return;
+    if (!bounds) return undefined;
     const size = new THREE.Vector3();
     const center = new THREE.Vector3();
     bounds.getSize(size);
@@ -465,6 +574,29 @@ export class LibraryScene {
     reverseArtwork.position.z = bounds.min.z - 0.004;
     reverseArtwork.rotation.y = Math.PI;
     cover.add(reverseArtwork);
+    return artworkMaterial;
+  }
+
+  private async loadBookCover(instance: BookInstance, url: string): Promise<void> {
+    try {
+      const texture = await new THREE.TextureLoader().loadAsync(url);
+      if (this.disposed || !this.bookInstances.includes(instance)) {
+        texture.dispose();
+        return;
+      }
+      tuneTexture(texture, true);
+      this.textureResources.add(texture);
+      this.textureResources.delete(instance.coverTexture);
+      instance.coverTexture.dispose();
+      instance.coverTexture = texture;
+      if (instance.artworkMaterial) {
+        instance.artworkMaterial.map = texture;
+        instance.artworkMaterial.needsUpdate = true;
+      }
+      this.requestFrame();
+    } catch {
+      // The deterministic generated cover remains visible and Catalog exposes the diagnostic.
+    }
   }
 
   private layout(): void {
@@ -494,7 +626,14 @@ export class LibraryScene {
     const width = Math.max(1, this.canvas.clientWidth);
     const height = Math.max(1, this.canvas.clientHeight);
     this.profile = resolveSceneProfile(width);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.profile.dprCap));
+    const qualityCap = this.options.quality === "battery"
+      ? 1
+      : this.options.quality === "balanced"
+        ? 1.5
+        : this.options.quality === "high"
+          ? 2
+          : this.profile.dprCap;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, qualityCap));
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
     const verticalFov = THREE.MathUtils.degToRad(this.camera.fov);
@@ -534,8 +673,16 @@ export class LibraryScene {
     if (index < 0) return;
     const instance = this.bookInstances[index];
     if (!instance || instance.book.navigable === false) return;
-    this.beginSelection(index);
     this.options.onSelect?.(instance.book, event.metaKey || event.ctrlKey);
+  };
+
+  private readonly onContextLost = (event: Event): void => {
+    event.preventDefault();
+    this.cancelSelection("webgl-context-lost");
+    this.options.onError?.(new Error("WebGL context was lost."));
+  };
+
+  private readonly onContextRestored = (): void => {
     this.requestFrame();
   };
 
@@ -632,6 +779,11 @@ export class LibraryScene {
       }
     });
     this.renderer.render(this.scene, this.camera);
+    if (!unsettled && this.transition) {
+      const transition = this.transition;
+      this.transition = undefined;
+      transition.resolve("completed");
+    }
     if (unsettled || this.options.continuous) this.requestFrame();
   };
 
@@ -643,15 +795,21 @@ export class LibraryScene {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.cancelTransition("cancelled");
     if (this.animationFrame !== undefined) cancelAnimationFrame(this.animationFrame);
     this.resizeObserver.disconnect();
     this.canvas.removeEventListener("pointermove", this.onPointerMove);
     this.canvas.removeEventListener("pointerleave", this.onPointerLeave);
     this.canvas.removeEventListener("click", this.onClick);
+    this.canvas.removeEventListener("webglcontextlost", this.onContextLost);
+    this.canvas.removeEventListener("webglcontextrestored", this.onContextRestored);
+    this.replaceBooks([]);
     this.materialResources.forEach((material) => material.dispose());
     this.woodMaterials.clear();
     this.brassMaterials.clear();
     this.textureResources.forEach((texture) => texture.dispose());
+    this.materialResources.clear();
+    this.textureResources.clear();
     this.renderer.dispose();
   }
 }

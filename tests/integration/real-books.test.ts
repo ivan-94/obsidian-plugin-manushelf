@@ -47,10 +47,11 @@ class NodeCatalogSource implements CatalogSource {
 }
 
 describe.skipIf(!realBooksRoot)("real AI wiki books", () => {
-  it("discovers the five current books without recursing into alternate drafts", async () => {
+  it("discovers the five current books with index.md defaults and no chapter inference", async () => {
     const snapshot = await discoverLibrary(new NodeCatalogSource(), realBooksRoot!, true);
 
     expect(snapshot.books).toHaveLength(5);
-    expect(snapshot.books.reduce((sum, book) => sum + book.chapterCount, 0)).toBe(107);
+    expect(snapshot.books.every((book) => book.chapterCount === 0)).toBe(true);
+    expect(snapshot.books.every((book) => book.entryPath?.endsWith("/index.md"))).toBe(true);
   });
 });

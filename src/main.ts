@@ -1,6 +1,23 @@
-import { normalizePath, Plugin, TFolder, type WorkspaceLeaf } from "obsidian";
+import {
+  Notice,
+  normalizePath,
+  Plugin,
+  TFile,
+  TFolder,
+  type WorkspaceLeaf,
+} from "obsidian";
 
-import { DEFAULT_SETTINGS, TactileLibrarySettingTab, type TactileLibrarySettings } from "./settings";
+import { parseBookManifest } from "./catalog/book-manifest";
+import { serializeLibraryConfig, updateBookEntryContent } from "./catalog/config-write";
+import { parseLibraryConfig, type LibraryConfig } from "./catalog/library-config";
+import { DEFAULT_SETTINGS, normalizeSettings, type ManushelfSettings } from "./settings-model";
+import { ManushelfSettingTab } from "./settings";
+import {
+  BookEntryModal,
+  CreateLibraryModal,
+  EditLibraryModal,
+  type CreateLibraryRequest,
+} from "./ui/config-modals";
 import {
   LIBRARY_FILE_VIEW,
   LIBRARY_FOLDER_VIEW,
@@ -8,59 +25,201 @@ import {
   LibraryFolderView,
 } from "./views/library-views";
 
-export default class TactileLibraryPlugin extends Plugin {
-  override settings: TactileLibrarySettings = DEFAULT_SETTINGS;
+class WriteConflictError extends Error {}
+
+function joinVaultPath(parent: string, name: string): string {
+  return normalizePath(parent === "/" || parent === "" ? name : `${parent}/${name}`);
+}
+
+export default class ManushelfPlugin extends Plugin {
+  override settings: ManushelfSettings = DEFAULT_SETTINGS;
 
   override async onload(): Promise<void> {
-    await this.loadSettings();
+    this.settings = normalizeSettings(await this.loadData());
 
     this.registerView(
       LIBRARY_FILE_VIEW,
-      (leaf) => new LibraryFileView(leaf, () => this.settings.motion),
+      (leaf) => new LibraryFileView(leaf, () => this.settings, {
+        editLibrary: (file) => this.openEditLibrary(file),
+      }),
     );
     this.registerExtensions(["library"], LIBRARY_FILE_VIEW);
     this.registerView(
       LIBRARY_FOLDER_VIEW,
-      (leaf) => new LibraryFolderView(leaf, () => this.settings.motion),
-    );
-
-    this.registerEvent(
-      this.app.workspace.on("file-menu", (menu, file) => {
-        if (!(file instanceof TFolder)) return;
-        menu.addItem((item) =>
-          item
-            .setTitle("作为书库打开")
-            .setIcon("library-big")
-            .onClick(() => this.openFolderLibrary(file.path)),
-        );
+      (leaf) => new LibraryFolderView(leaf, () => this.settings, {
+        saveLibrary: (rootPath) => this.openCreateLibrary(rootPath),
       }),
     );
 
+    this.registerEvent(this.app.workspace.on("file-menu", (menu, file) => {
+      if (file instanceof TFolder) {
+        menu.addItem((item) => item
+          .setTitle("作为书库打开")
+          .setIcon("library-big")
+          .onClick(() => this.openFolderLibrary(file.path || "/")));
+        menu.addItem((item) => item
+          .setTitle("在此创建书库")
+          .setIcon("file-plus")
+          .onClick(() => this.openCreateLibrary(file.path || "/")));
+        menu.addItem((item) => item
+          .setTitle("设置图书入口")
+          .setIcon("book-open")
+          .onClick(() => this.openBookEntry(file)));
+        return;
+      }
+      if (file instanceof TFile && file.extension === "library") {
+        menu.addItem((item) => item
+          .setTitle("编辑书库")
+          .setIcon("settings-2")
+          .onClick(() => this.openEditLibrary(file)));
+      }
+    }));
+
+    this.addCommand({
+      id: "create-library",
+      name: "创建书库",
+      callback: () => this.openCreateLibrary(this.activeFolderPath()),
+    });
     this.addCommand({
       id: "open-current-folder-as-library",
-      name: "Open current folder as library",
-      callback: () => {
-        const activeFile = this.app.workspace.getActiveFile();
-        const path = activeFile?.parent?.path ?? "/";
-        void this.openFolderLibrary(path);
+      name: "将当前目录作为书库打开",
+      callback: () => { void this.openFolderLibrary(this.activeFolderPath()); },
+    });
+    this.addCommand({
+      id: "edit-current-library",
+      name: "编辑当前书库",
+      checkCallback: (checking) => {
+        const file = this.app.workspace.getActiveFile();
+        if (!(file instanceof TFile) || file.extension !== "library") return false;
+        if (!checking) void this.openEditLibrary(file);
+        return true;
+      },
+    });
+    this.addCommand({
+      id: "set-current-book-entry",
+      name: "设置当前图书入口",
+      checkCallback: (checking) => {
+        const folder = this.app.workspace.getActiveFile()?.parent;
+        if (!folder) return false;
+        if (!checking) void this.openBookEntry(folder);
+        return true;
       },
     });
 
-    this.addSettingTab(new TactileLibrarySettingTab(this.app, this));
+    this.addSettingTab(new ManushelfSettingTab(this.app, this));
   }
 
-  override onunload(): void {
-    this.app.workspace.detachLeavesOfType(LIBRARY_FILE_VIEW);
-    this.app.workspace.detachLeavesOfType(LIBRARY_FOLDER_VIEW);
-  }
-
-  async saveSettings(): Promise<void> {
+  async updateSettings(patch: Partial<ManushelfSettings>): Promise<void> {
+    this.settings = normalizeSettings({ ...this.settings, ...patch });
     await this.saveData(this.settings);
+    this.refreshOpenLibraries();
   }
 
-  private async loadSettings(): Promise<void> {
-    const saved = (await this.loadData()) as Partial<TactileLibrarySettings> | null;
-    this.settings = { ...DEFAULT_SETTINGS, ...saved };
+  async resetSettings(): Promise<void> {
+    this.settings = DEFAULT_SETTINGS;
+    await this.saveData(this.settings);
+    this.refreshOpenLibraries();
+  }
+
+  private refreshOpenLibraries(): void {
+    for (const type of [LIBRARY_FILE_VIEW, LIBRARY_FOLDER_VIEW]) {
+      this.app.workspace.getLeavesOfType(type).forEach((leaf) => {
+        const view = leaf.view;
+        if (view instanceof LibraryFileView || view instanceof LibraryFolderView) {
+          view.refreshSettings();
+        }
+      });
+    }
+  }
+
+  private activeFolderPath(): string {
+    return this.app.workspace.getActiveFile()?.parent?.path || "/";
+  }
+
+  private openCreateLibrary(initialPath: string): void {
+    const initialFolder = initialPath === "/"
+      ? this.app.vault.getRoot()
+      : this.app.vault.getFolderByPath(initialPath) ?? this.app.vault.getRoot();
+    new CreateLibraryModal(this.app, initialFolder, (request) => this.createLibrary(request)).open();
+  }
+
+  private async createLibrary(request: CreateLibraryRequest): Promise<void> {
+    const markerPath = joinVaultPath(request.rootPath, "index.library");
+    const existing = this.app.vault.getFileByPath(markerPath);
+    if (existing) {
+      new Notice("这个目录已经有 index.library，已直接打开。\n");
+      await this.openLibraryFile(existing);
+      return;
+    }
+    const file = await this.app.vault.create(markerPath, serializeLibraryConfig(request.config));
+    await this.openLibraryFile(file);
+    new Notice("书库已创建。");
+  }
+
+  private async openEditLibrary(file: TFile): Promise<void> {
+    const expected = await this.app.vault.cachedRead(file);
+    const parsed = parseLibraryConfig(expected, file.path);
+    if (!parsed.ok) {
+      new Notice(`无法编辑：${parsed.issues.map((issue) => issue.message).join("；")}`);
+      return;
+    }
+    new EditLibraryModal(this.app, parsed.value, async (config) => {
+      const serialized = serializeLibraryConfig(config);
+      const validation = parseLibraryConfig(serialized, file.path);
+      if (!validation.ok) {
+        throw new Error(validation.issues.map((issue) => issue.message).join("；"));
+      }
+      await this.app.vault.process(file, (current) => {
+        if (current !== expected) throw new WriteConflictError("书库文件已被其他程序修改，请重新打开编辑器。");
+        return serialized;
+      });
+      new Notice("书库设置已保存。");
+    }).open();
+  }
+
+  private async openBookEntry(folder: TFolder): Promise<void> {
+    const manifestPath = joinVaultPath(folder.path || "/", "manifest.json");
+    const manifest = this.app.vault.getFileByPath(manifestPath);
+    const expected = manifest ? await this.app.vault.cachedRead(manifest) : undefined;
+    let currentEntry = "index.md";
+    if (expected !== undefined) {
+      const parsed = parseBookManifest(expected, folder.path || "/");
+      if (!parsed.ok) {
+        new Notice(`manifest.json 无效：${parsed.issues.map((issue) => issue.message).join("；")}`);
+        return;
+      }
+      currentEntry = parsed.value.entry;
+    }
+
+    new BookEntryModal(this.app, folder, currentEntry, async (entry) => {
+      const target = this.app.vault.getFileByPath(joinVaultPath(folder.path || "/", entry));
+      if (!(target instanceof TFile) || target.extension.toLowerCase() !== "md") {
+        throw new Error(`入口文件不存在：${entry}`);
+      }
+      const result = updateBookEntryContent(expected, entry, folder.path || "/");
+      if (!result.ok) {
+        throw new Error(result.message);
+      }
+      if (result.content === undefined) {
+        new Notice("已使用默认入口 index.md，无需创建 manifest.json。");
+        return;
+      }
+      if (manifest) {
+        await this.app.vault.process(manifest, (current) => {
+          if (current !== expected) throw new WriteConflictError("manifest.json 已被修改，请重新打开编辑器。");
+          return result.content!;
+        });
+      } else {
+        await this.app.vault.create(manifestPath, result.content);
+      }
+      new Notice(`图书入口已设置为 ${entry}。`);
+    }).open();
+  }
+
+  private async openLibraryFile(file: TFile): Promise<void> {
+    const leaf = this.app.workspace.getLeaf("tab");
+    await leaf.openFile(file);
+    await this.app.workspace.revealLeaf(leaf);
   }
 
   private async openFolderLibrary(path: string): Promise<void> {

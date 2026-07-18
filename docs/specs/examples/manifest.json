@@ -1,47 +1,4 @@
 {
   "schemaVersion": 1,
-  "id": "backend-kubernetes-ack",
-  "title": "后端开发者的 Kubernetes 与 ACK 实战小册",
-  "description": "沿着后端服务的运行时生命线理解 Kubernetes 与 ACK。",
-  "authors": [
-    "Ivan"
-  ],
-  "language": "zh-CN",
-  "status": "draft",
-  "order": 20,
-  "cover": "assets/cover.webp",
-  "entry": "00-前言-后端开发者为什么要学-K8s.md",
-  "tags": [
-    "kubernetes",
-    "ack",
-    "backend"
-  ],
-  "appearance": {
-    "material": "cloth",
-    "accent": "#61766B"
-  },
-  "chapters": [
-    {
-      "type": "chapter",
-      "id": "preface",
-      "label": "00",
-      "title": "前言：后端开发者为什么要学 K8s",
-      "path": "00-前言-后端开发者为什么要学-K8s.md"
-    },
-    {
-      "type": "part",
-      "id": "runtime-foundations",
-      "title": "运行时基础",
-      "children": [
-        {
-          "type": "chapter",
-          "id": "job",
-          "label": "05A",
-          "title": "Job：一次性任务与批处理",
-          "path": "05A-Job-一次性任务-批处理与发布前置动作.md"
-        }
-      ]
-    }
-  ]
+  "entry": "reader/start.md"
 }
-

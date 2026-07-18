@@ -2,25 +2,32 @@ import type { JSX } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import type { CatalogBook } from "../catalog/discovery";
+import type { CatalogIssue } from "../catalog/book-manifest";
 import type { ResolvedMotionMode } from "../motion/motion-policy";
 import { EMBEDDED_SCENE_ASSETS } from "../scene/embedded-assets";
 import { LibraryScene } from "../scene/library-scene";
 import type { LibrarySceneTheme, SceneBook } from "../scene/types";
+import type { RendererSetting, RenderingQuality, ThemeSetting } from "../settings-model";
 import { createLibraryPage } from "./library-model";
 import { toSceneBook } from "./scene-book-adapter";
 
 export interface LibrarySceneAppProps {
   books: CatalogBook[];
+  issues: CatalogIssue[];
   rowsPerPage: number;
   motionMode: ResolvedMotionMode;
+  themeSetting: ThemeSetting;
+  quality: RenderingQuality;
+  rendererSetting: RendererSetting;
   onOpenBook: (book: CatalogBook, openInNewLeaf: boolean) => Promise<void> | void;
 }
 
-const OPEN_NAVIGATION_DELAY_MS = 1050;
-
-function resolveSceneTheme(): LibrarySceneTheme {
-  if (document.body.classList.contains("theme-dark")) return "dark";
-  if (document.body.classList.contains("theme-light")) return "light";
+function resolveSceneTheme(setting: ThemeSetting): LibrarySceneTheme {
+  if (setting === "dark" || setting === "light") return setting;
+  if (setting === "obsidian") {
+    if (document.body.classList.contains("theme-dark")) return "dark";
+    if (document.body.classList.contains("theme-light")) return "light";
+  }
   return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
@@ -46,10 +53,62 @@ function visiblePages(page: number, pageCount: number): Array<number | "ellipsis
   return result;
 }
 
+function BookList({
+  books,
+  listMode,
+  busy,
+  onOpen,
+}: {
+  books: CatalogBook[];
+  listMode: boolean;
+  busy: boolean;
+  onOpen: (book: CatalogBook, openInNewLeaf: boolean) => void;
+}): JSX.Element {
+  const onKeyDown = (event: JSX.TargetedKeyboardEvent<HTMLUListElement>): void => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" && event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+    const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    if (current < 0 || buttons.length === 0) return;
+    event.preventDefault();
+    const delta = event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 1;
+    buttons[(current + delta + buttons.length) % buttons.length]?.focus();
+  };
+
+  return (
+    <ul
+      className={listMode ? "manushelf-book-list" : "manushelf-semantic-books"}
+      aria-label="图书列表"
+      onKeyDown={onKeyDown}
+    >
+      {books.map((book) => (
+        <li key={book.id}>
+          <button
+            type="button"
+            disabled={!book.navigable || busy}
+            aria-label={`打开《${book.title}》`}
+            onClick={(event) => onOpen(book, event.metaKey || event.ctrlKey)}
+          >
+            {listMode && (
+              book.coverUrl
+                ? <img src={book.coverUrl} alt="" loading="lazy" />
+                : <span className="manushelf-book-list__placeholder" aria-hidden="true">{book.title.slice(0, 1)}</span>
+            )}
+            <span>{book.title}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function LibrarySceneApp({
   books,
+  issues,
   rowsPerPage,
   motionMode,
+  themeSetting,
+  quality,
+  rendererSetting,
   onOpenBook,
 }: LibrarySceneAppProps): JSX.Element {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -63,11 +122,12 @@ export function LibrarySceneApp({
   const [anchorIndex, setAnchorIndex] = useState(0);
   const [width, setWidth] = useState(1024);
   const [ready, setReady] = useState(false);
-  const [error, setError] = useState<string>();
+  const [sceneError, setSceneError] = useState<string>();
   const [busyBookId, setBusyBookId] = useState<string>();
   const [selectedTitle, setSelectedTitle] = useState<string>();
-  const [sceneTheme, setSceneTheme] = useState<LibrarySceneTheme>(resolveSceneTheme);
+  const [sceneTheme, setSceneTheme] = useState<LibrarySceneTheme>(() => resolveSceneTheme(themeSetting));
   const sceneRows = Math.max(1, Math.min(3, rowsPerPage));
+  const listMode = rendererSetting === "list" || Boolean(sceneError);
 
   openBookRef.current = onOpenBook;
 
@@ -84,15 +144,16 @@ export function LibrarySceneApp({
 
   useEffect(() => {
     const media = window.matchMedia?.("(prefers-color-scheme: dark)");
-    const update = (): void => setSceneTheme(resolveSceneTheme());
+    const update = (): void => setSceneTheme(resolveSceneTheme(themeSetting));
     const observer = new MutationObserver(update);
     observer.observe(document.body, { attributes: true, attributeFilter: ["class"] });
     media?.addEventListener?.("change", update);
+    update();
     return () => {
       observer.disconnect();
       media?.removeEventListener?.("change", update);
     };
-  }, []);
+  }, [themeSetting]);
 
   const page = useMemo(
     () => createLibraryPage(books, query, anchorIndex, width, sceneRows),
@@ -109,48 +170,83 @@ export function LibrarySceneApp({
     setBusyBookId(book.id);
     setSelectedTitle(book.title);
     try {
-      if (motionMode === "full") {
-        await new Promise<void>((resolve) => window.setTimeout(resolve, OPEN_NAVIGATION_DELAY_MS));
-      }
-      if (!disposedRef.current) await openBookRef.current(book, openInNewLeaf);
+      const result = await sceneRef.current?.openBook(book.id, motionMode);
+      if (result === "cancelled" || disposedRef.current) return;
+      await openBookRef.current(book, openInNewLeaf);
     } finally {
       if (!disposedRef.current) {
-        sceneRef.current?.select(-1);
+        await sceneRef.current?.restoreBook(book.id, motionMode);
         setBusyBookId(undefined);
+        setSelectedTitle(undefined);
       }
       busyRef.current = false;
     }
   };
 
   useEffect(() => {
+    if (rendererSetting === "list") {
+      disposedRef.current = false;
+      setReady(true);
+      return;
+    }
     const canvas = canvasRef.current;
     if (!canvas) return;
     disposedRef.current = false;
-    const scene = new LibraryScene(canvas, {
-      assets: EMBEDDED_SCENE_ASSETS,
-      theme: sceneTheme,
-      onReady: () => setReady(true),
-      onError: (reason) => setError(reason.message),
-      onSelect: (book, openInNewLeaf) => {
-        void openSelectedBook(book, openInNewLeaf);
-      },
-    });
+    setReady(false);
+    setSceneError(undefined);
+    let scene: LibraryScene;
+    try {
+      scene = new LibraryScene(canvas, {
+        assets: EMBEDDED_SCENE_ASSETS,
+        theme: sceneTheme,
+        quality,
+        onReady: () => { if (!disposedRef.current) setReady(true); },
+        onError: (reason) => { if (!disposedRef.current) setSceneError(reason.message); },
+        onSelect: (book, openInNewLeaf) => { void openSelectedBook(book, openInNewLeaf); },
+      });
+    } catch (error) {
+      setSceneError(error instanceof Error ? error.message : String(error));
+      setReady(true);
+      return;
+    }
     sceneRef.current = scene;
-    void scene.initialize(sceneBooks).catch(() => undefined);
+    void scene.initialize(sceneBooks).catch((error) => {
+      if (!disposedRef.current) setSceneError(error instanceof Error ? error.message : String(error));
+    });
     return () => {
       disposedRef.current = true;
+      scene.cancelSelection("view-disposed");
       scene.dispose();
       sceneRef.current = undefined;
     };
-  }, []);
+  }, [rendererSetting, quality]);
 
   useEffect(() => {
-    if (ready) sceneRef.current?.setBooks(sceneBooks);
-  }, [ready, sceneBooks]);
+    if (ready && !listMode) sceneRef.current?.setBooks(sceneBooks);
+  }, [ready, listMode, sceneBooks]);
+
+  useEffect(() => {
+    if (!sceneError) return;
+    const scene = sceneRef.current;
+    sceneRef.current = undefined;
+    scene?.cancelSelection("webgl-fallback");
+    scene?.dispose();
+    disposedRef.current = false;
+    setReady(true);
+  }, [sceneError]);
 
   useEffect(() => {
     sceneRef.current?.setTheme(sceneTheme);
   }, [sceneTheme]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape") return;
+      sceneRef.current?.cancelSelection("escape");
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const goToPage = (nextPage: number): void => {
     const clamped = Math.max(0, Math.min(nextPage, page.pageCount - 1));
@@ -163,6 +259,7 @@ export function LibrarySceneApp({
       className={`tactile-scene-library${busyBookId ? " is-busy" : ""}`}
       data-scene-ready={ready ? "true" : "false"}
       data-theme={sceneTheme}
+      data-renderer={listMode ? "list" : "3d"}
       aria-busy={Boolean(busyBookId)}
     >
       <header className="tactile-scene-library__header">
@@ -180,15 +277,7 @@ export function LibrarySceneApp({
           />
         </label>
         <nav className="tactile-scene-pagination" aria-label="书库分页">
-          <button
-            type="button"
-            className="tactile-scene-page-arrow"
-            aria-label="上一页"
-            disabled={page.page === 0}
-            onClick={() => goToPage(page.page - 1)}
-          >
-            ‹
-          </button>
+          <button type="button" className="tactile-scene-page-arrow" aria-label="上一页" disabled={page.page === 0} onClick={() => goToPage(page.page - 1)}>‹</button>
           <div className="tactile-scene-page-indicators">
             {visiblePages(page.page, page.pageCount).map((value, index) => value === "ellipsis" ? (
               <span className="tactile-scene-page-ellipsis" key={`ellipsis-${index}`} aria-hidden="true">···</span>
@@ -203,41 +292,27 @@ export function LibrarySceneApp({
               />
             ))}
           </div>
-          <button
-            type="button"
-            className="tactile-scene-page-arrow"
-            aria-label="下一页"
-            disabled={page.page >= page.pageCount - 1}
-            onClick={() => goToPage(page.page + 1)}
-          >
-            ›
-          </button>
+          <button type="button" className="tactile-scene-page-arrow" aria-label="下一页" disabled={page.page >= page.pageCount - 1} onClick={() => goToPage(page.page + 1)}>›</button>
         </nav>
       </header>
 
       <main className="tactile-scene-shell">
-        <canvas ref={canvasRef} className="tactile-scene-canvas" aria-hidden="true" />
-        {!ready && !error && <div className="tactile-scene-message" role="status">正在布置书架…</div>}
-        {error && <div className="tactile-scene-message is-error" role="alert">3D 书架加载失败：{error}</div>}
-        {ready && page.books.length === 0 && (
-          <div className="tactile-scene-message">{query ? "没有匹配的图书" : "这个目录中还没有可展示的图书"}</div>
+        {!listMode && <canvas ref={canvasRef} className="tactile-scene-canvas" aria-hidden="true" />}
+        {!ready && !sceneError && <div className="tactile-scene-message" role="status">正在布置书架…</div>}
+        {sceneError && <div className="manushelf-fallback-note" role="status">3D 书架不可用，已切换为封面列表：{sceneError}</div>}
+        {ready && page.books.length === 0 && <div className="tactile-scene-message">{query ? "没有匹配的图书" : "这个目录中还没有可展示的图书"}</div>}
+        <BookList
+          books={page.books}
+          listMode={listMode}
+          busy={Boolean(busyBookId)}
+          onOpen={(book, openInNewLeaf) => { void openSelectedBook(toSceneBook(book), openInNewLeaf); }}
+        />
+        {issues.length > 0 && (
+          <aside className="manushelf-diagnostics" role="status" aria-label="书库诊断">
+            <strong>{issues.filter((issue) => issue.severity === "error").length} 个错误，{issues.filter((issue) => issue.severity === "warning").length} 个提醒</strong>
+            <span>{issues[0]?.message}</span>
+          </aside>
         )}
-        <ul className="tactile-visually-hidden" aria-label="图书列表">
-          {page.books.map((book, index) => (
-            <li key={book.id}>
-              <button
-                type="button"
-                disabled={!book.navigable || Boolean(busyBookId)}
-                onClick={(event) => {
-                  sceneRef.current?.select(index);
-                  void openSelectedBook(toSceneBook(book), event.metaKey || event.ctrlKey);
-                }}
-              >
-                打开《{book.title}》
-              </button>
-            </li>
-          ))}
-        </ul>
       </main>
 
       <p className="tactile-visually-hidden" aria-live="polite">

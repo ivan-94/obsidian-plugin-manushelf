@@ -1,8 +1,8 @@
-import type { BookManifest, CatalogIssue, TocNode } from "./book-manifest";
+import type { BookManifest, CatalogIssue } from "./book-manifest";
 import { parseBookManifest } from "./book-manifest";
 import {
   createVirtualManifest,
-  type VirtualMarkdownFile,
+  stableBookId,
 } from "./virtual-manifest";
 
 export interface SourceFolderEntry {
@@ -49,13 +49,6 @@ export interface CatalogBook {
   navigable: boolean;
 }
 
-function countChapters(nodes: TocNode[]): number {
-  return nodes.reduce(
-    (total, node) => total + (node.type === "chapter" ? 1 : countChapters(node.children)),
-    0,
-  );
-}
-
 export interface CatalogSnapshot {
   rootPath: string;
   books: CatalogBook[];
@@ -65,33 +58,6 @@ export interface CatalogSnapshot {
 function joinPath(base: string, relative: string): string {
   if (relative === ".") return base;
   return `${base.replace(/\/$/, "")}/${relative.replace(/^\.\//, "")}`;
-}
-
-function collectChapterPathIssues(
-  source: CatalogSource,
-  bookRoot: string,
-  nodes: TocNode[],
-  pointer = "/chapters",
-): CatalogIssue[] {
-  const issues: CatalogIssue[] = [];
-  nodes.forEach((node, index) => {
-    const nodePointer = `${pointer}/${index}`;
-    if (node.type === "part") {
-      issues.push(...collectChapterPathIssues(source, bookRoot, node.children, `${nodePointer}/children`));
-      return;
-    }
-    const path = joinPath(bookRoot, node.path);
-    if (!source.fileExists(path)) {
-      issues.push({
-        severity: "error",
-        code: "CHAPTER_NOT_FOUND",
-        filePath: `${bookRoot}/manifest.json`,
-        jsonPointer: `${nodePointer}/path`,
-        message: `Chapter file does not exist: ${node.path}`,
-      });
-    }
-  });
-  return issues;
 }
 
 function fallbackCoverUrl(source: CatalogSource, bookRoot: string): string | undefined {
@@ -111,16 +77,18 @@ function fallbackCoverUrl(source: CatalogSource, bookRoot: string): string | und
   return undefined;
 }
 
-function recordFromManifest(
+async function recordFromManifest(
   source: CatalogSource,
   bookRoot: string,
+  folderName: string,
   manifest: BookManifest,
   existingIssues: CatalogIssue[],
   kind: "manifest" | "virtual",
-): CatalogBook {
+): Promise<CatalogBook> {
   const issues = [...existingIssues];
   const entryPath = joinPath(bookRoot, manifest.entry);
-  if (!source.fileExists(entryPath)) {
+  const hasEntry = source.fileExists(entryPath);
+  if (!hasEntry) {
     issues.push({
       severity: "error",
       code: "ENTRY_NOT_FOUND",
@@ -129,9 +97,18 @@ function recordFromManifest(
       message: `Book entry does not exist: ${manifest.entry}`,
     });
   }
-  if (kind === "manifest") {
-    issues.push(...collectChapterPathIssues(source, bookRoot, manifest.chapters));
-  }
+
+  const inferred = hasEntry
+    ? createVirtualManifest({
+        folderPath: bookRoot,
+        folderName,
+        index: {
+          path: entryPath,
+          basename: manifest.entry.replace(/\.md$/i, "").split("/").at(-1) ?? "index",
+          content: await source.readText(entryPath),
+        },
+      }).value
+    : undefined;
 
   let coverUrl: string | undefined;
   if (manifest.cover) {
@@ -150,23 +127,23 @@ function recordFromManifest(
   }
 
   return {
-    id: manifest.id,
+    id: manifest.id ?? inferred?.id ?? stableBookId(bookRoot),
     rootPath: bookRoot,
-    title: manifest.title,
+    title: manifest.title ?? inferred?.title ?? folderName,
     subtitle: manifest.subtitle,
-    description: manifest.description,
+    description: manifest.description ?? inferred?.description ?? "No description provided.",
     authors: manifest.authors ?? [],
     tags: manifest.tags ?? [],
     status: manifest.status,
     order: manifest.order,
     updatedAt: manifest.updatedAt,
-    entryPath: source.fileExists(entryPath) ? entryPath : undefined,
+    entryPath: hasEntry ? entryPath : undefined,
     coverUrl,
     appearance: manifest.appearance,
-    chapterCount: countChapters(manifest.chapters),
+    chapterCount: 0,
     source: kind,
     issues,
-    navigable: source.fileExists(entryPath) && !issues.some((issue) => issue.severity === "error"),
+    navigable: hasEntry && !issues.some((issue) => issue.severity === "error"),
   };
 }
 
@@ -195,32 +172,25 @@ async function discoverBook(
         navigable: false,
       };
     }
-    return recordFromManifest(source, folder.path, parsed.value, parsed.issues, "manifest");
+    return recordFromManifest(source, folder.path, folder.name, parsed.value, parsed.issues, "manifest");
   }
 
   if (!includeUnmanagedBooks) return undefined;
   const indexFile = files.find((file) => file.name.toLowerCase() === "index.md");
   if (!indexFile) return undefined;
 
-  const markdownFiles: VirtualMarkdownFile[] = await Promise.all(
-    files
-      .filter((file) => file.extension.toLowerCase() === "md")
-      .map(async (file) => ({
-        path: file.path,
-        basename: file.basename,
-        content: await source.readText(file.path),
-        frontmatter: source.getFrontmatter(file.path),
-      })),
-  );
-  const index = markdownFiles.find((file) => file.path === indexFile.path);
-  if (!index) return undefined;
+  const index = {
+    path: indexFile.path,
+    basename: indexFile.basename,
+    content: await source.readText(indexFile.path),
+    frontmatter: source.getFrontmatter(indexFile.path),
+  };
   const virtual = createVirtualManifest({
     folderPath: folder.path,
     folderName: folder.name,
     index,
-    markdownFiles,
   });
-  return recordFromManifest(source, folder.path, virtual.value, virtual.issues, "virtual");
+  return recordFromManifest(source, folder.path, folder.name, virtual.value, virtual.issues, "virtual");
 }
 
 export async function discoverLibrary(
@@ -231,11 +201,47 @@ export async function discoverLibrary(
   const entries = await source.listFolder(rootPath);
   const folders = entries.filter((entry): entry is SourceFolderEntry => entry.type === "folder");
   const discovered = await Promise.all(
-    folders.map((folder) => discoverBook(source, folder, includeUnmanagedBooks)),
+    folders.map(async (folder): Promise<CatalogBook | undefined> => {
+      try {
+        return await discoverBook(source, folder, includeUnmanagedBooks);
+      } catch (error) {
+        const issue: CatalogIssue = {
+          severity: "error",
+          code: "BOOK_DISCOVERY_FAILED",
+          filePath: folder.path,
+          message: error instanceof Error ? error.message : String(error),
+        };
+        return {
+          id: stableBookId(folder.path),
+          rootPath: folder.path,
+          title: folder.name,
+          description: "This book could not be read.",
+          authors: [],
+          tags: [],
+          chapterCount: 0,
+          source: "virtual",
+          issues: [issue],
+          navigable: false,
+        };
+      }
+    }),
   );
   const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
-  const books = discovered
-    .filter((book): book is CatalogBook => book !== undefined)
+  const foundBooks = discovered.filter((book): book is CatalogBook => book !== undefined);
+  const idCounts = new Map<string, number>();
+  foundBooks.forEach((book) => idCounts.set(book.id, (idCounts.get(book.id) ?? 0) + 1));
+  const books = foundBooks
+    .map((book): CatalogBook => {
+      if ((idCounts.get(book.id) ?? 0) < 2) return book;
+      const issue: CatalogIssue = {
+        severity: "error",
+        code: "BOOK_ID_DUPLICATE",
+        filePath: `${book.rootPath}/manifest.json`,
+        jsonPointer: "/id",
+        message: `Book id must be unique within the library: ${book.id}`,
+      };
+      return { ...book, navigable: false, issues: [...book.issues, issue] };
+    })
     .sort((left, right) => collator.compare(left.title, right.title));
 
   const issues = books.flatMap((book) => book.issues);

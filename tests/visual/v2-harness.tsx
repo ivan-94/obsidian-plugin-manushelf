@@ -43,8 +43,12 @@ function PrototypeApp(): preact.JSX.Element {
   return (
     <LibrarySceneApp
       books={books}
+      issues={[]}
       rowsPerPage={3}
       motionMode="full"
+      themeSetting="system"
+      quality="high"
+      rendererSetting="auto"
       onOpenBook={() => undefined}
     />
   );

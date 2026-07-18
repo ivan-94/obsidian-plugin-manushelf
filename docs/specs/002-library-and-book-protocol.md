@@ -1,48 +1,42 @@
 # 002：书库与图书协议
 
-状态：`v1 protocol implemented; v2 visual fallback amended by 005`  
+状态：`v1 canonical; implemented`
+
 Canonical schemas：[library.schema.json](schemas/library.schema.json)、[book-manifest.schema.json](schemas/book-manifest.schema.json)
 
-> 2026-07-17 v2 修订：协议和路径语义不变；“程序化封面”的可见实现不得使用 CSS gradient/noise。真实验收样本必须提供专用 cover asset，其他缺封面图书使用 005 规定的 asset-backed texture fallback。
+## 1. 目标
 
-## 1. 设计原则
+Manushelf 把书库根目录的每个直接子目录视为一本书。协议优先满足零配置：
 
-- 路径可携带中文、空格、括号和标点；插件不得改名或 slugify 真实文件。
-- `id` 是机器稳定标识，title 是可变的人类名称。
-- manifest 中数组顺序是阅读顺序，不把 `05A`、`4.5`、`A` 强制转成数字。
-- 所有路径都相对所属文件所在目录，并在运行时规范化为 vault-relative path。
-- manifest 是权威；目录推断只是为了兼容尚未迁移的书。
-- 扫描与浏览默认只读；生成 manifest 是独立、显式、可预览的 P1 命令。
+- 目录内存在 `index.md` 时，无需任何图书配置。
+- 书名取入口 Markdown 的第一个 H1，缺失时使用目录名。
+- 描述取入口 Markdown 的第一个有效正文段落。
+- 封面自动发现 `cover.webp/png/jpg/jpeg/avif` 或 `assets/cover.*`。
+- 只有入口不是 `index.md` 时，才需要最小 `manifest.json`。
+- 不推断、不配置章节；阅读结构由 Markdown 链接与 Obsidian 自身承担。
+
+所有路径保留 Unicode、空格、括号和标点，不改名、不 slugify。
 
 ## 2. 目录模型
 
 ```text
 books/
   index.library
-  写给软件工程师的硬件开发入门/
-    manifest.json
+  第一册书/
+    index.md
     cover.webp
-    index.md
-    00-前言.md
-    01-第一章.md
-    assets/
-  另一册书/
+  第二册书/
     manifest.json
-    index.md
+    start.md
+    assets/
+      cover.jpg
 ```
 
-v1 discovery 只检查 `books/` 的直接子目录：
-
-```text
-<library-root>/<book-folder>/manifest.json
-<library-root>/<book-folder>/index.md        # compatibility fallback
-```
-
-不会递归把 `<book-folder>/reader/`、`assets/`、`code-examples/`、`specs/` 解释成独立书籍或章节。
+发现仅扫描书库根目录的直接子目录；不会把 `assets/`、`reader/` 或其他嵌套目录识别成独立图书。
 
 ## 3. `index.library`
 
-`.library` 是 JSON 文本文件。最小合法内容：
+`.library` 是 JSON 文件，并通过 Obsidian 自定义 FileView 直接打开。最小内容：
 
 ```json
 {
@@ -50,184 +44,86 @@ v1 discovery 只检查 `books/` 的直接子目录：
 }
 ```
 
-推荐内容见 [examples/index.library](examples/index.library)：
-
-```json
-{
-  "schemaVersion": 1,
-  "title": "AI Books",
-  "root": ".",
-  "includeUnmanagedBooks": true,
-  "sort": {
-    "by": "order",
-    "direction": "asc"
-  },
-  "rowsPerPage": 3
-}
-```
-
-字段：
+完整字段：
 
 | 字段 | 必填 | 默认 | 含义 |
 | --- | --- | --- | --- |
-| `schemaVersion` | 是 | — | v1 固定为 `1` |
-| `title` | 否 | 父目录名 | Obsidian view 的显示名 |
-| `root` | 否 | `.` | 相对 `.library` 父目录的书库根目录 |
-| `includeUnmanagedBooks` | 否 | `true` | 是否为只有 `index.md` 的目录生成 virtual manifest |
+| `schemaVersion` | 是 | — | 当前固定为 `1` |
+| `title` | 否 | 所在目录名 | 书库显示名 |
+| `root` | 否 | `.` | 相对 `.library` 所在目录的书库根目录 |
+| `includeUnmanagedBooks` | 否 | `true` | 是否展示没有 manifest、但有 `index.md` 的目录 |
 | `sort.by` | 否 | `order` | `order`、`title` 或 `updatedAt` |
 | `sort.direction` | 否 | `asc` | `asc` 或 `desc` |
-| `rowsPerPage` | 否 | `3` | 每页书架行数，范围 1–5；列数由容器决定 |
+| `rowsPerPage` | 否 | `3` | 每页 1–3 行，列数由当前 leaf 宽度决定 |
 
-空 `.library` 文件可以作为兼容输入，等价于 `{ "schemaVersion": 1 }`，但新建命令必须写出合法 JSON，便于同步、审查和后续升级。
+空 `.library` 作为兼容输入等价于最小内容；新建界面总是写出合法 JSON。
 
-## 4. 图书 `manifest.json`
+## 4. 可选 `manifest.json`
 
-示例：
+默认入口无需 manifest。非默认入口只需要：
 
 ```json
 {
   "schemaVersion": 1,
-  "id": "backend-kubernetes-ack",
-  "title": "后端开发者的 Kubernetes 与 ACK 实战小册",
-  "description": "沿着后端服务的运行时生命线理解 Kubernetes 与 ACK。",
-  "authors": ["Ivan"],
-  "language": "zh-CN",
-  "status": "draft",
-  "order": 20,
-  "cover": "assets/cover.webp",
-  "entry": "00-前言-后端开发者为什么要学-K8s.md",
-  "tags": ["kubernetes", "ack", "backend"],
-  "appearance": {
-    "material": "cloth",
-    "accent": "#61766B"
-  },
-  "chapters": [
-    {
-      "type": "chapter",
-      "id": "preface",
-      "label": "00",
-      "title": "前言：后端开发者为什么要学 K8s",
-      "path": "00-前言-后端开发者为什么要学-K8s.md"
-    },
-    {
-      "type": "part",
-      "id": "runtime-foundations",
-      "title": "运行时基础",
-      "children": [
-        {
-          "type": "chapter",
-          "id": "job",
-          "label": "05A",
-          "title": "Job：一次性任务与批处理",
-          "path": "05A-Job-一次性任务-批处理与发布前置动作.md"
-        }
-      ]
-    }
-  ]
+  "entry": "reader/start.md"
 }
 ```
 
-完整示例位于 [examples/manifest.json](examples/manifest.json)。
-
-### 顶层字段
-
 | 字段 | 必填 | 规则 |
 | --- | --- | --- |
-| `schemaVersion` | 是 | v1 固定为 `1` |
-| `id` | 是 | 稳定 ASCII id：小写字母、数字、`.`、`_`、`-`；改标题时不改 id |
-| `title` | 是 | 用户可见书名，支持 Unicode |
-| `description` | 是 | 一段可用于搜索和详情的纯文本 |
-| `entry` | 是 | 点击书后进入的 Markdown 相对路径 |
-| `chapters` | 是 | 至少一个 chapter/part；数组顺序即 canonical reading order |
-| `cover` | 否 | 相对图片路径；缺失时使用 asset-backed texture fallback 并产生诊断 |
-| `subtitle` | 否 | 副标题 |
-| `authors` | 否 | 作者名数组 |
-| `language` | 否 | 例如 `zh-CN` |
-| `status` | 否 | 展示用自由字符串，不驱动权限或导航 |
-| `order` | 否 | 图书在 `sort.by=order` 时的顺序；相同值再按 title |
-| `updatedAt` | 否 | ISO 日期或日期时间文本 |
-| `tags` | 否 | 搜索与未来筛选使用 |
-| `appearance` | 否 | 程序化书体材质和强调色；不能覆盖可访问性策略 |
+| `schemaVersion` | 是 | 当前固定为 `1` |
+| `entry` | 否 | 默认 `index.md`；必须是书目录内已有的 `.md` 文件 |
 
-### 目录节点
+旧版本的 `id`、`title`、`description`、`cover`、`appearance`、`chapters` 等字段仍可读取并原样保留，确保升级不会破坏现有数据；新界面不要求也不编辑这些字段。
 
-- `chapter`：必需 `id`、`title`、`path`；`label` 保留 `05A`、`04.5`、`A` 等人类编号。
-- `part`：必需 `id`、`title`、非空 `children`；children 可递归包含 part/chapter。
-- 同一本书中所有 node `id` 必须全局唯一。
-- `entry` 不强制出现在 chapters 中，但必须是存在的 `.md` 文件。
+当用户把入口恢复为 `index.md`：
 
-## 5. 路径安全合同
+- 不存在 manifest：不创建文件。
+- 已存在 manifest：仅移除 `entry`，保留其他未知或旧字段。
 
-JSON Schema 负责形状校验，runtime validator 还必须执行：
+## 5. 发现与显示优先级
 
-1. 使用 `normalizePath()`，将 manifest-relative path 解析成 vault-relative path。
-2. 拒绝绝对路径、反斜杠路径、空路径、NUL 和任何规范化后逃出 book root/library root 的 `..`。
-3. `entry` 与 chapter 只允许 `.md`；cover 只允许 `.png/.jpg/.jpeg/.webp/.gif/.avif`。
-4. v1 不加载远程 `http(s)` cover，不拼 `file://`。
-5. 使用 `vault.getFileByPath()` 查存在性，使用 `vault.getResourcePath()` 得到封面 URL。
-6. 将 title/description/author 当纯文本插入 DOM，不使用未清洗的 `innerHTML`。
+每个直接子目录按以下顺序处理：
 
-路径比较必须按完整 Unicode vault path 进行，不能先转小写或重写标点。
-
-## 6. 发现与优先级
-
-每个直接子目录的决策顺序：
-
-1. 有合法 `manifest.json`：manifest 是权威来源。
-2. 有 manifest 但无效：显示该书的诊断卡，不回退猜测，以免掩盖协议错误。
-3. 无 manifest、有 `index.md` 且 `includeUnmanagedBooks=true`：生成 virtual manifest。
+1. 有合法 `manifest.json`：读取其 `entry`，未写则使用 `index.md`。
+2. manifest 无效：显示该书的诊断，不静默回退。
+3. 无 manifest 且存在 `index.md`：零配置展示。
 4. 其他目录：忽略。
 
-字段提取优先级：
-
-| 字段 | 优先级 |
+| 显示字段 | 优先级 |
 | --- | --- |
-| title | manifest → index H1 → 目录名 |
-| description | manifest → index H1 后第一段有效正文 → 空说明 |
-| entry | manifest → `index.md` |
-| chapter title | manifest → frontmatter `title` → H1 → 文件名 |
-| chapter order | manifest 数组 → frontmatter index → 兼容文件名前缀 |
-| cover | manifest → `cover.*` / `assets/cover.*` → asset-backed texture fallback |
+| title | 旧 manifest title → 入口 H1 → 目录名 |
+| description | 旧 manifest description → 入口首段 → 空说明 |
+| entry | manifest entry → `index.md` |
+| cover | 旧 manifest cover → 自动发现 `cover.*` / `assets/cover.*` → 资产纹理 fallback |
+| accent | 旧 manifest appearance.accent → 基于稳定 book id 的确定性色 |
 
-## 7. Virtual manifest 兼容模式
+搜索使用展示 title 与 description。Manushelf 不扫描章节、不计算阅读顺序。
 
-兼容模式只读取书目录根层 Markdown：
+## 6. 路径与写入安全
 
-- 首选 frontmatter `page_type: book-chapter` / `book-appendix`。
-- 没有 frontmatter 时，接受以 `00-`、`05A-`、`04.5-`、`appendix-` 等明确顺序前缀开头的根层 Markdown。
-- 排除 `index.md`、`plan.md`、`sources.md`、`editorial-review.md`、`revision-plan.md`、`delivery-checklist.md` 和 README。
-- 不递归进入子目录；嵌套读者版必须在真实 manifest 中显式选择。
-- 兼容排序 token 保持为字符串，并使用 natural comparator；不能 `parseInt("05A")`。
+- 所有运行时读写只通过 Obsidian Vault API。
+- entry 必须是相对路径，只允许 `/`，拒绝绝对路径、反斜杠、NUL 与任何逃出书目录的 `..`。
+- entry 只允许 `.md`，并在保存界面中从现有 Markdown 文件列表选择。
+- cover 只加载 vault 内图片；不接受远程 URL 或 `file://`。
+- 文本作为纯文本渲染，不使用未清洗的 `innerHTML`。
+- 更新已有 JSON 时使用 `vault.process` 检测外部编辑冲突，并保留插件不认识的字段。
+- 单个图书目录读取失败只产生该书诊断，不中断整个书库。
+- 显式重复 book id 会阻止冲突图书导航，避免错误打开另一册书。
 
-缺封面 fallback 根据 `book id/folder path` 稳定选择预制的真实纸/布纹理，并以 CanvasTexture 排版书名；不得用 CSS gradient/noise 模拟材质。真实 5 本书的 v2 视觉验收不允许使用 fallback。
+## 7. 创建与管理入口
 
-## 8. 真实书库兼容基线
+普通用户不需要编辑 JSON：
 
-`/Users/ivan/workspace/ai/ai_llm_wiki/outputs/books/` 的 2026-07-17 基线：
+- 文件夹菜单 **在此创建书库**：创建 `index.library` 并立即打开。
+- 文件夹菜单 **作为书库打开**：不创建文件，临时浏览该目录。
+- `.library` 文件菜单或 view action **编辑书库**：编辑标题、root、是否包含零配置图书、排序和行数。
+- 图书文件夹菜单 **设置图书入口**：选择该目录内已有 Markdown；默认值为 `index.md`。
+- 文件夹临时视图 action **保存为书库**：持久化为 `index.library`。
 
-| 指标 | 现场值 |
-| --- | ---: |
-| 书目录 | 5 |
-| `manifest.json` | 0 |
-| `.library` | 0 |
-| 有 `index.md` | 5/5 |
-| 默认正文/附录 | 107 |
-| 专用封面 | 0 |
-| 现有图片 | 130，均为章节图、架构图或截图 |
+同名 `index.library` 已存在时不覆盖；已打开的 `.library` 被外部修改后自动刷新。
 
-兼容注意事项：
-
-- 硬件书另有 `reader/` 3 篇替代稿；默认不与根层素材稿合并。
-- K8s 书存在 `05A`。
-- 网络书存在 `4.5` 和 appendix。
-- 可观测白皮书的 index 与 25 章没有 frontmatter，只能用 H1/文件名推导。
-- `.DS_Store`、assets、code-examples、specs 和嵌套 README 必须忽略。
-
-P0 兼容测试应断言：发现 5 本书；virtual manifest 识别 107 篇默认正文/附录；不会把 3 篇 reader 稿重复加入。
-
-## 9. 诊断模型
-
-每个问题至少包含：
+## 8. 诊断合同
 
 ```ts
 interface CatalogIssue {
@@ -240,48 +136,18 @@ interface CatalogIssue {
 }
 ```
 
-稳定错误码示例：
+诊断出现在可展开面板中；WebGL 不可用时仍通过可访问列表展示并允许打开有效图书。
 
-- `LIBRARY_JSON_INVALID`
-- `BOOK_MANIFEST_SCHEMA_INVALID`
-- `BOOK_ID_DUPLICATE`
-- `NODE_ID_DUPLICATE`
-- `PATH_ESCAPES_BOOK_ROOT`
-- `ENTRY_NOT_FOUND`
-- `CHAPTER_NOT_FOUND`
-- `COVER_NOT_FOUND`
-- `VIRTUAL_MANIFEST_INCOMPLETE`
-
-warning 不阻断书卡；error 阻断该书导航，但不影响其他书。
-
-## 10. 版本升级
-
-- v1 reader 只接受 `schemaVersion: 1`。
-- 遇到更高版本时显示 `SCHEMA_VERSION_UNSUPPORTED`，不能猜测降级。
-- 将来新增可选字段可以保持 v1；改变语义或 required 字段必须升 schemaVersion。
-- JSON Schema 是外部合同，runtime validator 的 path/existence/unique-id 规则是第二层合同；两者都要测试。
-
-## 11. Source Manifest
+## 9. Source Manifest
 
 ### Sources
 
-- [规格索引的 Source Manifest](README.md#source-manifest)。
-- 当前 5 本书的 `index.md`、章节 frontmatter、文件名与资产只读审计。
+- 用户指令（2026-07-17 至 2026-07-18）：书库目录、`.library`、图书协议、3D 交互和生产化要求。
+- 用户范围修订（2026-07-18）：图书管理只配置入口，默认 `index.md`，不配置章节。
+- 真实验收书库：`/Users/ivan/workspace/ai/ai_llm_wiki/outputs/books/`。
+- Schema 与实现：`schemas/`、`src/catalog/`、`src/ui/config-modals.ts`、`src/main.ts`。
 
-### Produced artifacts
+### Verification
 
-- 本协议文档、两份 JSON Schema 与两份可复制示例。
-
-### Key decisions
-
-- 只扫描直接子目录；manifest 无效不静默回退；virtual manifest 从不写盘。
-- chapter label 使用字符串，数组顺序为 canonical order。
-
-### Verification evidence
-
-- 审计确认章节编号同时存在整数、`05A`、`4.5` 与 appendix；盲目数值排序会丢信息。
-- 审计确认无专用封面，首章横图不适合自动裁成 2:3。
-
-### Open questions / risks
-
-- P1 是否需要支持一书多 edition；v1 通过 manifest 显式选择单一 reading order，不引入 edition 模型。
+- 单元测试覆盖默认入口、非默认入口最小写入、未知字段保留、路径逃逸、重复 id 与单书失败隔离。
+- 真实书库集成测试断言发现 5 本图书，入口均为 `index.md`，章节计数均为 0。

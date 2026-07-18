@@ -25,10 +25,10 @@ export interface BookAppearance {
 
 export interface BookManifest {
   schemaVersion: 1;
-  id: string;
-  title: string;
+  id?: string;
+  title?: string;
   subtitle?: string;
-  description: string;
+  description?: string;
   authors?: string[];
   language?: string;
   status?: string;
@@ -40,6 +40,11 @@ export interface BookManifest {
   appearance?: BookAppearance;
   chapters: TocNode[];
 }
+
+type BookManifestInput = Omit<BookManifest, "entry" | "chapters"> & {
+  entry?: string;
+  chapters?: TocNode[];
+};
 
 export interface CatalogIssue {
   severity: "error" | "warning";
@@ -78,7 +83,6 @@ function schemaIssue(error: ValidationError, filePath: string): CatalogIssue {
 
 function collectSemanticIssues(manifest: BookManifest, bookRoot: string): CatalogIssue[] {
   const issues: CatalogIssue[] = [];
-  const seenNodeIds = new Set<string>();
   const check = (path: string, jsonPointer: string): void => {
     if (!isUnsafeRelativePath(path)) return;
     issues.push({
@@ -90,28 +94,8 @@ function collectSemanticIssues(manifest: BookManifest, bookRoot: string): Catalo
     });
   };
 
-  const walk = (nodes: TocNode[], pointer: string): void => {
-    nodes.forEach((node, index) => {
-      const nodePointer = `${pointer}/${index}`;
-      if (seenNodeIds.has(node.id)) {
-        issues.push({
-          severity: "error",
-          code: "NODE_ID_DUPLICATE",
-          filePath: `${bookRoot}/manifest.json`,
-          jsonPointer: `${nodePointer}/id`,
-          message: `Chapter and part ids must be unique within a book: ${node.id}`,
-        });
-      } else {
-        seenNodeIds.add(node.id);
-      }
-      if (node.type === "chapter") check(node.path, `${nodePointer}/path`);
-      else walk(node.children, `${nodePointer}/children`);
-    });
-  };
-
   check(manifest.entry, "/entry");
   if (manifest.cover) check(manifest.cover, "/cover");
-  walk(manifest.chapters, "/chapters");
   return issues;
 }
 
@@ -143,7 +127,14 @@ export function parseBookManifest(raw: string, bookRoot: string): ParseResult<Bo
     };
   }
 
-  const manifest = data as BookManifest;
+  const input = data as BookManifestInput;
+  const manifest: BookManifest = {
+    ...input,
+    entry: input.entry ?? "index.md",
+    // Legacy chapter metadata is preserved by config writes but is deliberately
+    // excluded from the runtime model: Manushelf only needs a book entry.
+    chapters: [],
+  };
   const issues = collectSemanticIssues(manifest, bookRoot);
   if (issues.some((issue) => issue.severity === "error")) return { ok: false, issues };
 

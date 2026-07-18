@@ -28,4 +28,16 @@ describe("parseLibraryConfig", () => {
       expect.objectContaining({ code: "PATH_ESCAPES_LIBRARY_ROOT", jsonPointer: "/root" }),
     );
   });
+
+  it("rejects more shelf rows than the renderer supports", () => {
+    const result = parseLibraryConfig(
+      JSON.stringify({ schemaVersion: 1, rowsPerPage: 4 }),
+      "outputs/books/index.library",
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.issues).toContainEqual(
+      expect.objectContaining({ code: "LIBRARY_SCHEMA_INVALID", jsonPointer: "/rowsPerPage" }),
+    );
+  });
 });

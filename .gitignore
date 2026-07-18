@@ -1,5 +1,7 @@
 node_modules/
+main.js
 *.js.map
 .DS_Store
 tests/visual/harness.js
 artifacts
+.obsidian/

@@ -1,96 +1,119 @@
-# Tactile Library
+# Manushelf
 
-Tactile Library 把 Obsidian vault 中的目录变成一个浅色、高拟物、可响应的书库。书架会随 leaf 宽度显示 2、3、4 或 6 列；页面只保留搜索和分页。点击图书时，书会先从架上抽出并展开封面，再进入入口 Markdown 页面。
+Manushelf turns a folder of Markdown manuscripts into a responsive, tactile 3D bookshelf inside Obsidian.
 
-> 当前状态：v0.1 的协议、目录发现、入口和导航已完成，但 CSS 拟物渲染未通过 2026-07-17 的真实 Obsidian 视觉验收。v2 Phase 1 已完成独立 Three.js + Blender GLB + CC0 PBR/HDR 视觉原型，正在等待静态质感验收；通过前不接入 Obsidian 业务层。实现证据见 [Phase 1 视觉原型报告](docs/specs/006-phase-1-visual-prototype-report.md)。
+Each direct child folder is one book. By default, clicking a book opens that folder's `index.md`. If a book needs a different entry page, choose it from the folder context menu—no hand-written JSON is required.
 
-## 当前能力
+![Responsive Manushelf reference](docs/specs/assets/responsive-library-reference.png)
 
-- 通过 `index.library` 打开稳定的书库视图。
-- 通过目录右键“作为书库打开”，或命令面板的 `Open current folder as library` 直接浏览目录。
-- 优先读取每本书的 `manifest.json`；已有的扁平 `index.md` 书目录可零迁移展示。
-- 使用 Obsidian Vault API 读取文件，兼容桌面端和移动端。
-- v0.1 使用 semantic DOM、CSS 3D 与 Web Animations API；该可见渲染将在 v2 中被 Three.js GLB/PBR scene 替换，reduced-motion 合同保留。
-- 校验入口、章节和封面路径，拒绝绝对路径与 `..` 越界路径。
+## Features
 
-## 开发与构建
+- Asset-backed Three.js bookshelf with Blender-authored GLB geometry, PBR materials, HDR lighting, real cover images, and a reversible book-opening animation.
+- Responsive 2/3/4/6-column layout based on the current Obsidian leaf width.
+- Light and dark rendering, system/Obsidian theme following, reduced motion, and configurable quality profiles.
+- Search and pagination in a compact header; management actions stay in Obsidian commands and context menus.
+- Directly open and restore `index.library` files through Obsidian's public FileView API.
+- Create and edit libraries with forms, and choose a book entry from existing Markdown files.
+- Accessible cover-list fallback when WebGL is unavailable or explicitly disabled.
+- Offline and self-contained: no account, telemetry, remote services, or runtime network requests.
 
-需要 Node.js 20 或更高版本：
+## Quick start
+
+Given this vault structure:
+
+```text
+books/
+  first-book/
+    index.md
+    cover.webp
+  second-book/
+    start.md
+```
+
+1. Right-click `books/` and select **在此创建书库**, or run **创建书库** from the command palette.
+2. Open the generated `books/index.library` file.
+3. `first-book` works immediately because it has `index.md`.
+4. Right-click `second-book`, select **设置图书入口**, and choose `start.md`.
+
+You can also right-click any folder and choose **作为书库打开** for a temporary view. Use the view action **保存为书库** when you want a persistent `.library` file.
+
+## File format
+
+### `index.library`
+
+The UI creates and edits this JSON file:
+
+```json
+{
+  "schemaVersion": 1,
+  "title": "Engineering books",
+  "root": ".",
+  "includeUnmanagedBooks": true,
+  "sort": {
+    "by": "order",
+    "direction": "asc"
+  },
+  "rowsPerPage": 3
+}
+```
+
+### Optional `manifest.json`
+
+A book does not need a manifest when its entry is `index.md`. For another entry, Manushelf writes the smallest possible file:
+
+```json
+{
+  "schemaVersion": 1,
+  "entry": "reader/start.md"
+}
+```
+
+Legacy metadata fields remain readable, but Manushelf does not infer or configure chapters. Display title and description come from the entry page's first H1 and first paragraph; `cover.webp/png/jpg` is discovered automatically in the book root or `assets/`.
+
+See [the canonical protocol](docs/specs/002-library-and-book-protocol.md) and [JSON Schemas](docs/specs/schemas/).
+
+## Settings
+
+- Color theme: follow system, follow Obsidian, light, or dark.
+- Rendering quality: auto, battery saver, balanced, or high.
+- Renderer: automatic 3D with fallback, or accessible cover list.
+- Motion: follow system, reduced, or full.
+- Open entry pages in the current or a new tab.
+
+## Installation for development
 
 ```bash
 npm install
 npm run check
 ```
 
-构建生成 `main.js`。将下面三个运行时文件复制到 `<vault>/.obsidian/plugins/tactile-library/`，再在 Obsidian 的社区插件设置中启用：
+Copy `main.js`, `manifest.json`, and `styles.css` to:
 
 ```text
-manifest.json
-main.js
-styles.css
+<vault>/.obsidian/plugins/manushelf/
 ```
 
-### 预览 v2 PBR 原型
+Enable **Manushelf** under Community plugins.
 
-首次运行会校验并下载已登记的 CC0 PBR/HDR 资产，再通过 Blender 脚本生成 `.blend` 和 GLB：
+## Release
 
 ```bash
-npm run assets:build
-npm run visual:serve
+npm run check
+npm run release:check
 ```
 
-浏览器打开 `http://127.0.0.1:4173/tests/visual/v2.html`。自动生成桌面、平板、手机及异常状态截图：
+Create a GitHub release whose tag exactly matches `manifest.json` (for example `0.9.0`) and attach `main.js`, `manifest.json`, and `styles.css`.
 
-```bash
-npm run visual:capture
-```
+## Privacy and security
 
-## 创建书库
+Manushelf only reads and writes files inside the active vault through Obsidian's public Vault API. It has no telemetry, analytics, accounts, payments, ads, remote cover lookup, self-update mechanism, or runtime network requests. Diagnostic messages do not include note bodies.
 
-在书库目录下创建 `index.library`。空文件即可使用默认配置，也可以写入：
+Report security issues using [SECURITY.md](SECURITY.md).
 
-```json
-{
-  "schemaVersion": 1,
-  "title": "我的书库",
-  "root": ".",
-  "includeUnmanagedBooks": true,
-  "sort": { "by": "order", "direction": "asc" },
-  "rowsPerPage": 3
-}
-```
+## Assets and licenses
 
-每个直接子目录代表一本书。推荐在书目录中放置 `manifest.json`：
+Source code is MIT licensed. Three.js and Preact are MIT licensed. Runtime PBR/HDR assets are CC0 assets from Poly Haven; models are generated by the repository's Blender script. Full provenance and hashes are recorded in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and `assets-source/provenance/`.
 
-```json
-{
-  "schemaVersion": 1,
-  "id": "designing-agent-systems",
-  "title": "Designing Agent Systems",
-  "description": "A practical field guide.",
-  "authors": ["Ivan"],
-  "entry": "index.md",
-  "cover": "cover.webp",
-  "chapters": [
-    {
-      "type": "chapter",
-      "id": "intro",
-      "label": "00",
-      "title": "Introduction",
-      "path": "00-introduction.md"
-    }
-  ]
-}
-```
+## Project status
 
-完整协议、JSON Schema、响应式规则和架构决策见 [docs/specs/README.md](docs/specs/README.md)。
-
-## 兼容模式
-
-当子目录没有 `manifest.json`、但有 `index.md` 时，插件会在内存中生成 virtual manifest：标题取 frontmatter/H1/目录名，描述取 frontmatter/首段正文，章节按同级 Markdown 文件的自然顺序排列。兼容模式不会修改 vault。
-
-## Source Manifest
-
-- 用户需求与视觉确认：2026-07-17 当前 Codex 任务。
-- 产品、协议和架构来源：[docs/specs/README.md](docs/specs/README.md) 及其 Source Manifest。
-- 实现验证：9 个测试文件、14 项测试；真实 `outputs/books/` 集成样本为 5 本书、107 个章节；生产 `main.js` 为 68,161 bytes。
+`0.9.0` is the production-candidate build intended for real-vault acceptance before the initial Community directory `1.0.0` release. The production roadmap and release gates are in [007](docs/specs/007-production-and-marketplace-roadmap.md).

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createVirtualManifest } from "../../src/catalog/virtual-manifest";
 
 describe("createVirtualManifest", () => {
-  it("derives a stable reading order from root chapters and ignores nested drafts", () => {
+  it("derives display metadata from the entry file without inferring chapters", () => {
     const result = createVirtualManifest({
       folderPath: "outputs/books/示例书",
       folderName: "示例书",
@@ -39,9 +39,6 @@ describe("createVirtualManifest", () => {
     expect(result.value.title).toBe("示例书正式标题");
     expect(result.value.description).toBe("这是一本用于验证兼容模式的书。");
     expect(result.value.entry).toBe("index.md");
-    expect(result.value.chapters.map((chapter) => chapter.type === "chapter" && chapter.label)).toEqual([
-      "00",
-      "05A",
-    ]);
+    expect(result.value.chapters).toEqual([]);
   });
 });

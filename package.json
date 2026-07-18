@@ -1,7 +1,7 @@
 {
-  "name": "tactile-library",
-  "version": "0.1.0",
-  "description": "A tactile, responsive bookshelf view for Obsidian vault folders.",
+  "name": "manushelf",
+  "version": "0.9.0",
+  "description": "A responsive, tactile 3D bookshelf for Markdown manuscripts.",
   "type": "module",
   "private": true,
   "scripts": {
@@ -18,7 +18,8 @@
     "typecheck": "npm run generate:validators && tsc --noEmit",
     "test": "npm run generate:validators && vitest run",
     "test:watch": "npm run generate:validators && vitest",
-    "check": "npm run typecheck && npm test && npm run build"
+    "release:check": "node scripts/verify-release.mjs",
+    "check": "npm run typecheck && npm test && npm run build && npm run release:check"
   },
   "dependencies": {
     "preact": "10.29.7",

@@ -27,8 +27,10 @@ describe("scene book adapter", () => {
   });
 
   it("maps plain covers to the cloth PBR material and falls back to authors", () => {
-    expect(toSceneBook(book({ appearance: { material: "plain" } }))).toMatchObject({
+    expect(toSceneBook(book({ coverUrl: "app://cover", appearance: { material: "plain", accent: "#123456" } }))).toMatchObject({
       subtitle: "Ivan",
+      coverUrl: "app://cover",
+      accent: "#123456",
       material: "cloth",
       navigable: true,
     });

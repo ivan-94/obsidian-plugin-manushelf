@@ -7,6 +7,8 @@ export function toSceneBook(book: CatalogBook): SceneBook {
     id: book.id,
     title: book.title,
     subtitle: book.subtitle ?? (book.authors.length > 0 ? book.authors.join(" · ") : undefined),
+    coverUrl: book.coverUrl,
+    accent: book.appearance?.accent,
     material: manifestMaterial === "leather" || manifestMaterial === "paper"
       ? manifestMaterial
       : "cloth",
