@@ -1,6 +1,6 @@
 # 008：Manushelf 1.0 发布 Runbook
 
-状态：`release candidate prepared; tag and marketplace submission pending`
+状态：`1.0.0 released; 1.0.1 marketplace remediation in progress`
 
 ## 1. 目标与边界
 
@@ -46,6 +46,12 @@
 - 保留历史 Release 和 `versions.json` 兼容映射。
 - README、Manifest 或插件 ID/名称发生用户可见变化时，先复核官方 Manifest 规范。
 
+### 5.1 首次自动审核结果
+
+`1.0.0` 已在 2026-07-18 创建 Community 条目并点击 Publish。自动审核识别到一个阻断 Error：`src/scene/library-scene.ts` 直接写入静态 cursor 样式，违反 `obsidianmd/no-static-styles-assignment`。`1.0.1` 将 cursor 状态改为插件作用域 CSS class。
+
+审核同时给出两个非阻断项：`main.js` 大于 5 MB，会影响 Obsidian Sync Standard 同步；Release 缺少 GitHub artifact attestations。前者是内嵌 3D/PBR 资产的已接受产品权衡，后者进入发布工程改进，不与本次审核修复混合。
+
 ## 6. 回滚原则
 
 - 标签推送前失败：修复候选提交后重新执行全部校验。
@@ -68,3 +74,4 @@
 - GitHub Release 与市场提交分开：先验证可安装的 Release，再由仓库所有者确认官方门户条款并提交。
 - 任何审核修复都使用递增版本，不替换已发布附件。
 - 用户已接受兼容性与性能，不重复执行 Gate 2/3。
+- 首次审核修复使用 `1.0.1`，保留不可变的 `1.0.0` 标签与附件。

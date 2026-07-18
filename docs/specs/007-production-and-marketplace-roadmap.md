@@ -1,6 +1,6 @@
 # 007：Manushelf 生产化与市场上架规格
 
-状态：`1.0.0 release candidate; compatibility accepted by user`
+状态：`1.0.1 marketplace review remediation`
 
 ## 1. 产品定位与名称
 
@@ -114,8 +114,9 @@ Community plugins 提交前：
 - [x] 隐私、安全、许可证、第三方资产来源明确。
 - [x] CI 与 tag release 自动化。
 - [x] GitHub public repository 与 issue template。
-- [ ] 首个 `1.0.0` GitHub Release。
-- [ ] Obsidian Community plugins 提交与 review 修正。
+- [x] 首个 `1.0.0` GitHub Release。
+- [x] Obsidian Community plugins 条目已提交并发布审核（2026-07-18）。
+- [ ] 自动审核修正：`1.0.1` 移除 `obsidianmd/no-static-styles-assignment` 阻断项。
 
 ### P2：首发后观察
 
@@ -142,3 +143,4 @@ Community plugins 提交前：
 - `.library` 是可同步、可恢复的持久入口；目录右键是无需文件的快捷入口。
 - Three.js 场景承担拟物视觉，语义 DOM 保证导航、fallback 与无障碍。
 - 用户确认兼容性与性能验收无阻断问题，因此发布流程跳过重复 Gate 2/3 测试，以现有验收结论进入 1.0.0 候选冻结。
+- `1.0.0` 自动审核仅有一个 Error：`library-scene.ts` 直接赋值静态 cursor 样式；`1.0.1` 改用 scoped CSS class。包体积与 artifact attestations 为非阻断 warning/recommendation。

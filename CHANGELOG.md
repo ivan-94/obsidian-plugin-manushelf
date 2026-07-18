@@ -4,6 +4,10 @@ All notable changes to Manushelf are documented here.
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-07-18
+
+- Move the WebGL canvas cursor state from direct style assignment to scoped CSS classes for Obsidian marketplace compliance.
+
 ## [1.0.0] - 2026-07-18
 
 - Publish the first Community Plugins release candidate after desktop and mobile Vault acceptance.

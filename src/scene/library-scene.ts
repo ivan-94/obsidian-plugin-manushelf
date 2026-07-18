@@ -657,14 +657,14 @@ export class LibraryScene {
     const next = this.pickBookIndex(event.clientX, event.clientY);
     if (next !== this.hoveredIndex) {
       this.hoveredIndex = next;
-      this.canvas.style.cursor = next >= 0 ? "pointer" : "default";
+      this.canvas.classList.toggle("is-book-hovered", next >= 0);
       this.requestFrame();
     }
   };
 
   private readonly onPointerLeave = (): void => {
     this.hoveredIndex = -1;
-    this.canvas.style.cursor = "default";
+    this.canvas.classList.remove("is-book-hovered");
     this.requestFrame();
   };
 
