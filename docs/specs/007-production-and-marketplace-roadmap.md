@@ -1,6 +1,6 @@
 # 007：Manushelf 生产化与市场上架规格
 
-状态：`implemented; 0.9 desktop acceptance complete`
+状态：`1.0.0 release candidate; compatibility accepted by user`
 
 ## 1. 产品定位与名称
 
@@ -13,10 +13,10 @@ Manushelf 是 Obsidian 中面向长篇 Markdown 内容的拟物书库。核心�
 首发边界：
 
 - 创建、打开、编辑 `.library`。
-- 默认以每本书的 `index.md` 为入口；必要时通过界面选择另一 Markdown。
+- 自动发现每本书的 `index.md` 或直属 Markdown 自然排序第一项，并自动发现 `cover.*`。
 - 搜索、分页、响应式 3D 书架、打开/恢复动画。
 - 浅色/深色、reduced motion、质量档位与无 WebGL 列表 fallback。
-- 不提供章节、作者、描述或封面编辑器；这些元数据不应成为使用前置条件。
+- 提供预填式图书信息编辑器，可选覆盖书名、描述、封面和入口；不提供章节或作者编辑器，任何元数据都不是使用前置条件。
 
 ## 2. 端到端用户流程
 
@@ -24,12 +24,12 @@ Manushelf 是 Obsidian 中面向长篇 Markdown 内容的拟物书库。核心�
 右键书库目录
   → 在此创建书库
   → 打开 index.library
-  → 自动发现 */index.md
+  → 自动发现 */index.md 或直属首个 Markdown，以及 cover.*
   → 点击图书并等待动画完成
   → 打开入口 Markdown
 ```
 
-例外流程只有一个：若某书入口不是 `index.md`，右键图书目录选择 **设置图书入口**，从现有 Markdown 中选择。插件写入最小 `manifest.json`。
+需要调整自动结果时，右键图书目录选择 **编辑图书信息**。界面以自动发现结果预填，可覆盖书名、描述、封面或入口；插件只把偏离自动结果的字段写入最小 `manifest.json`，恢复自动时删除对应覆盖。
 
 所有主书架工具都保持在紧凑 header：搜索、上一页、页码、下一页。创建与管理动作使用 Obsidian 的 command palette、文件/目录菜单和 view actions。
 
@@ -86,11 +86,11 @@ Manushelf 是 Obsidian 中面向长篇 Markdown 内容的拟物书库。核心�
 
 Community plugins 提交前：
 
-1. 将 `0.9.x` 在真实桌面 vault、窄 leaf、深色模式、无 WebGL fallback 上验收。
-2. 在 iOS 与 Android 各验证启动、内存压力、主题、搜索、分页、打开和返回恢复。
-3. 发布 GitHub `1.0.0` release，附件名严格为官方三文件。
-4. 提交 `obsidianmd/obsidian-releases` 的 `community-plugins.json` 条目。
-5. 根据官方 review 修正 manifest 文案、API 使用、移动兼容或性能问题。
+1. 冻结候选提交并执行完整构建、测试和发布包校验。
+2. 发布 GitHub `1.0.0` release，标签与 manifest 版本完全一致，附件名严格为官方三文件。
+3. 登录 `community.obsidian.md` 并绑定 GitHub，在 **Plugins → New plugin** 中提交仓库 URL。
+4. 自动审核要求变更时递增版本并发布新 GitHub Release，不替换已有版本附件。
+5. 首次上架完成后，后续版本只通过 GitHub Release 分发，不重复提交插件。
 
 ## 8. 发布 Gate
 
@@ -98,7 +98,7 @@ Community plugins 提交前：
 
 - [x] `.library` 可创建、直开、编辑、重开与随外部修改刷新。
 - [x] 目录可无 marker 临时打开，并可保存成 `.library`。
-- [x] 默认入口 `index.md`；非默认入口可通过 UI 选择。
+- [x] 自动入口为 `index.md` 或直属首个 Markdown；书名、描述、封面和入口均可通过预填 UI 覆盖并恢复自动。
 - [x] 不配置、不推断章节。
 - [x] 打开正文只发生在 3D 动画完成后；取消/释放不会误导航。
 - [x] light/dark/system/Obsidian 主题与 compact header。
@@ -106,15 +106,15 @@ Community plugins 提交前：
 - [x] 路径、重复 id、坏 manifest 与单目录失败有测试。
 - [x] 完整 `npm run check` 与 `npm run release:check` 通过。
 - [x] 在独立测试 Vault 完成真实 Obsidian 回归，并校验 llm wiki 部署产物一致。
-- [ ] 桌面端长时运行无持续 RAF、GPU/texture 泄漏。
-- [ ] iOS、Android 真机或模拟器验收。
+- [x] 兼容性与运行稳定性由用户在真实测试 Vault 验收（2026-07-18）；不再作为本轮发布阻断项。
 
 ### P1：市场提交前
 
-- [ ] 英文 README 截图覆盖 light、dark、窄 leaf 与列表 fallback。
+- [x] 英文 README 覆盖开书交互、dark、移动窄 leaf 与预填图书编辑器。
 - [x] 隐私、安全、许可证、第三方资产来源明确。
 - [x] CI 与 tag release 自动化。
-- [ ] GitHub public repository、issue template 与首个 `1.0.0` release。
+- [x] GitHub public repository 与 issue template。
+- [ ] 首个 `1.0.0` GitHub Release。
 - [ ] Obsidian Community plugins 提交与 review 修正。
 
 ### P2：首发后观察
@@ -122,7 +122,7 @@ Community plugins 提交前：
 - 大书库增量发现和性能数据。
 - 移动端质量自动降级调优。
 - 配置迁移、诊断导出与恢复能力。
-- 仅在真实用户需求成立后再评估继续阅读、收藏或更多元数据编辑；不自动扩张首发范围。
+- 仅在真实用户需求成立后再评估继续阅读、收藏、作者或章节编辑；不自动扩张首发范围。
 
 ## 9. Source Manifest
 
@@ -131,11 +131,14 @@ Community plugins 提交前：
 - 本线程用户反馈与范围决策（2026-07-17 至 2026-07-18）。
 - [002 协议](002-library-and-book-protocol.md)、[005 视觉重构](005-pbr-visual-redesign-v2.md)、[006 原型报告](006-phase-1-visual-prototype-report.md)。
 - Obsidian 官方插件开发与发布文档（链接收录于规格索引）。
+- [Obsidian 官方提交插件流程](https://docs.obsidian.md/Plugins/Releasing/Submit%20your%20plugin)（2026-07-18 复核）。
+- [Obsidian October 插件自检清单](https://docs.obsidian.md/oo/plugin)（2026-07-18 复核）。
 - Three.js API/manual 与仓库资产 provenance。
 
 ### Key decisions
 
 - 品牌名/插件 ID 固定为 Manushelf / `manushelf`。
-- 默认入口即 `<book>/index.md`；管理 UI 只配置例外入口。
+- 自动入口依次为 `<book>/index.md` 与直属 Markdown 自然排序第一项；管理 UI 预填自动结果并只持久化用户覆盖。
 - `.library` 是可同步、可恢复的持久入口；目录右键是无需文件的快捷入口。
 - Three.js 场景承担拟物视觉，语义 DOM 保证导航、fallback 与无障碍。
+- 用户确认兼容性与性能验收无阻断问题，因此发布流程跳过重复 Gate 2/3 测试，以现有验收结论进入 1.0.0 候选冻结。

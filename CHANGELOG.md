@@ -4,7 +4,12 @@ All notable changes to Manushelf are documented here.
 
 ## [Unreleased]
 
-- Complete desktop and mobile release-candidate acceptance.
+## [1.0.0] - 2026-07-18
+
+- Publish the first Community Plugins release candidate after desktop and mobile Vault acceptance.
+- Add smart entry and cover discovery plus a prefilled editor for book title, description, cover, and entry.
+- Fix horizontal overflow in configuration modals on narrow mobile screens.
+- Add marketplace screenshots, release documentation, and automated artifact validation.
 
 ## [0.9.0] - 2026-07-18
 

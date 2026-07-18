@@ -36,12 +36,13 @@ export interface BookManifest {
   updatedAt?: string;
   cover?: string;
   entry: string;
+  entryConfigured: boolean;
   tags?: string[];
   appearance?: BookAppearance;
   chapters: TocNode[];
 }
 
-type BookManifestInput = Omit<BookManifest, "entry" | "chapters"> & {
+type BookManifestInput = Omit<BookManifest, "entry" | "entryConfigured" | "chapters"> & {
   entry?: string;
   chapters?: TocNode[];
 };
@@ -131,6 +132,7 @@ export function parseBookManifest(raw: string, bookRoot: string): ParseResult<Bo
   const manifest: BookManifest = {
     ...input,
     entry: input.entry ?? "index.md",
+    entryConfigured: input.entry !== undefined,
     // Legacy chapter metadata is preserved by config writes but is deliberately
     // excluded from the runtime model: Manushelf only needs a book entry.
     chapters: [],

@@ -7,17 +7,19 @@ import {
   type WorkspaceLeaf,
 } from "obsidian";
 
-import { parseBookManifest } from "./catalog/book-manifest";
-import { serializeLibraryConfig, updateBookEntryContent } from "./catalog/config-write";
+import { discoverBook } from "./catalog/discovery";
+import { serializeLibraryConfig, updateBookMetadataContent } from "./catalog/config-write";
 import { parseLibraryConfig, type LibraryConfig } from "./catalog/library-config";
+import { VaultCatalogSource } from "./platform/vault-catalog-source";
 import { DEFAULT_SETTINGS, normalizeSettings, type ManushelfSettings } from "./settings-model";
 import { ManushelfSettingTab } from "./settings";
 import {
-  BookEntryModal,
+  BookMetadataModal,
   CreateLibraryModal,
   EditLibraryModal,
   type CreateLibraryRequest,
 } from "./ui/config-modals";
+import { createBookMetadataOverrides } from "./ui/book-metadata-model";
 import {
   LIBRARY_FILE_VIEW,
   LIBRARY_FOLDER_VIEW,
@@ -62,9 +64,9 @@ export default class ManushelfPlugin extends Plugin {
           .setIcon("file-plus")
           .onClick(() => this.openCreateLibrary(file.path || "/")));
         menu.addItem((item) => item
-          .setTitle("设置图书入口")
+          .setTitle("编辑图书信息")
           .setIcon("book-open")
-          .onClick(() => this.openBookEntry(file)));
+          .onClick(() => this.openBookMetadata(file)));
         return;
       }
       if (file instanceof TFile && file.extension === "library") {
@@ -97,11 +99,11 @@ export default class ManushelfPlugin extends Plugin {
     });
     this.addCommand({
       id: "set-current-book-entry",
-      name: "设置当前图书入口",
+      name: "编辑当前图书信息",
       checkCallback: (checking) => {
         const folder = this.app.workspace.getActiveFile()?.parent;
         if (!folder) return false;
-        if (!checking) void this.openBookEntry(folder);
+        if (!checking) void this.openBookMetadata(folder);
         return true;
       },
     });
@@ -177,31 +179,57 @@ export default class ManushelfPlugin extends Plugin {
     }).open();
   }
 
-  private async openBookEntry(folder: TFolder): Promise<void> {
+  private async openBookMetadata(folder: TFolder): Promise<void> {
     const manifestPath = joinVaultPath(folder.path || "/", "manifest.json");
     const manifest = this.app.vault.getFileByPath(manifestPath);
     const expected = manifest ? await this.app.vault.cachedRead(manifest) : undefined;
-    let currentEntry = "index.md";
-    if (expected !== undefined) {
-      const parsed = parseBookManifest(expected, folder.path || "/");
-      if (!parsed.ok) {
-        new Notice(`manifest.json 无效：${parsed.issues.map((issue) => issue.message).join("；")}`);
-        return;
-      }
-      currentEntry = parsed.value.entry;
+    const book = await discoverBook(
+      new VaultCatalogSource(this.app),
+      { type: "folder", path: folder.path || "/", name: folder.name },
+      true,
+    );
+    if (!book?.metadata) {
+      const message = book?.issues.map((issue) => issue.message).join("；")
+        || "这个目录中没有可作为入口的 Markdown 文件。";
+      new Notice(`无法编辑图书信息：${message}`);
+      return;
     }
 
-    new BookEntryModal(this.app, folder, currentEntry, async (entry) => {
-      const target = this.app.vault.getFileByPath(joinVaultPath(folder.path || "/", entry));
+    const automatic = book.metadata.automatic;
+    const configured = book.metadata.configured;
+    new BookMetadataModal(this.app, folder, {
+      values: {
+        title: book.title,
+        description: book.description,
+        cover: configured.cover ?? automatic.cover,
+        entry: configured.entry ?? automatic.entry,
+      },
+      automatic,
+    }, async (values) => {
+      const entry = values.entry?.trim();
+      const target = entry
+        ? this.app.vault.getFileByPath(joinVaultPath(folder.path || "/", entry))
+        : undefined;
       if (!(target instanceof TFile) || target.extension.toLowerCase() !== "md") {
-        throw new Error(`入口文件不存在：${entry}`);
+        throw new Error(`入口文件不存在：${entry ?? "未选择"}`);
       }
-      const result = updateBookEntryContent(expected, entry, folder.path || "/");
+      const cover = values.cover?.trim();
+      if (cover) {
+        const coverFile = this.app.vault.getFileByPath(joinVaultPath(folder.path || "/", cover));
+        if (!(coverFile instanceof TFile) || !/^(?:png|jpe?g|webp|gif|avif)$/i.test(coverFile.extension)) {
+          throw new Error(`封面文件不存在或格式不支持：${cover}`);
+        }
+      }
+      const result = updateBookMetadataContent(
+        expected,
+        createBookMetadataOverrides({ ...values, entry, cover }, automatic),
+        folder.path || "/",
+      );
       if (!result.ok) {
         throw new Error(result.message);
       }
       if (result.content === undefined) {
-        new Notice("已使用默认入口 index.md，无需创建 manifest.json。");
+        new Notice("图书继续使用自动发现，无需创建 manifest.json。");
         return;
       }
       if (manifest) {
@@ -212,7 +240,7 @@ export default class ManushelfPlugin extends Plugin {
       } else {
         await this.app.vault.create(manifestPath, result.content);
       }
-      new Notice(`图书入口已设置为 ${entry}。`);
+      new Notice("图书信息已保存。");
     }).open();
   }
 
